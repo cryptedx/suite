@@ -4,7 +4,7 @@ import { scanLine } from '../../../shared/core/line-scan.js';
 import { createDeviceSession, PROGRAM_SESSION_TIMING, PROGRAM_RECONNECT_MS, switchProgModeOff, setRfBidirTimeout, setProgMode, RF_BIDIR_TIMEOUT, ProgModeError } from '../../../shared/core/prog-mode.js';
 import { createSecureSession, etsSequence } from '../../../shared/server/knx-secure/session.js';
 import { withSecureIa } from './ia-secure.js';
-import { runProcedure, LoadRunError, maskHasLongApdu, stepsUnsupported, maskAccepted } from '../../core/load-run.js';
+import { runProcedure, LoadRunError, planHasLongApdu, stepsUnsupported, maskAccepted } from '../../core/load-run.js';
 import { checkDeviceForPartial, runDeviceCompare } from '../../core/partial-check.js';
 import { readCurrentIp } from '../../core/ip-read.js';
 import { askUser as askUserNow, askView, answerPending } from './program-ask.js';
@@ -251,7 +251,7 @@ export function createProgramService({ fixedOf = null, multicastOf = null, bus, 
   async function negotiate(spec, ctx, signal, meta) {
     const std = { way: APDU_STD, info: { way: null, wayKnown: false, interface: null, interfaceVia: null, pathVia: null, device: null, used: null, adapted: false, couplers: [] } };
     if (!Number.isInteger(spec.ia)) return std;
-    if (Number.isInteger(spec.mask) && !maskHasLongApdu(spec.mask)) return std;
+    if (Number.isInteger(spec.mask) && !planHasLongApdu(spec.mask, spec.plan)) return std;
     try {
       const ets = routerEts(meta.project);
       if (ets.session(spec.ia) === null) {
@@ -460,7 +460,7 @@ export function createProgramService({ fixedOf = null, multicastOf = null, bus, 
               fail: (code, params) => { throw new LoadRunError(code, params); },
               order: 'toolKey',
               negotiate: async (mask) => {
-                const device = await readDeviceApdu(rs, mask);
+                const device = await readDeviceApdu(rs, mask, { properties: mask === 0x0012 });
                 const w = normalizeApdu(wayApdu);
                 if (device !== null && w !== null) rs.setMaxApdu(Math.min(device, w));
                 else if (w !== null) rs.setMaxApdu(w);

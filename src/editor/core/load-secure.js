@@ -67,6 +67,13 @@ export function withRealSecureSteps(steps, run, fail, limits = null) {
   return [...rest.slice(0, to), ...proxy, ...rest.slice(to)];
 }
 
+// The procedure has no place for the security tables, so secured group addresses cannot be loaded.
+export function requireNoGroupKeys(steps, run, fail) {
+  if (steps.some((s) => s.origin?.kind === 'secure')) return;
+  const t = run.tables();
+  if (t.active || (t.issues ?? []).some((i) => TABLE_ISSUES.has(i.code))) fail('secureTables', { reason: 'noSecurityTables' });
+}
+
 export function candidates(run, order = run.commissioning) {
   const k = run.keys();
   const tool = [['loaded', k.loaded], ['toolKey', k.toolKey], ['writing', k.writing]];
@@ -79,7 +86,7 @@ export function candidates(run, order = run.commissioning) {
 export async function attachSecure(c, { fail, negotiate, order, apduUnknown = () => null }) {
   const { session, sec: run } = c;
   const hook = run.hook;
-  const need = Math.max(SECURE_APDU_MIN, secureTablesApdu(c.plan?.entries));
+  const need = Math.max(SECURE_APDU_MIN, secureTablesApdu(c.plan?.entries), c.ipSecure0012 ? TOOL_KEY_APDU : 0);
   const way = normalizeApdu(c.wayApdu) ?? APDU_STD;
   if (way < need) fail('secureApduTooSmall', { apdu: way, minimum: need });
   hook.enable(false);
@@ -89,9 +96,13 @@ export async function attachSecure(c, { fail, negotiate, order, apduUnknown = ()
   let hit = null;
   for (const cand of list) {
     await secureGap(run);
+    // A device that does not answer to a wrong key closes the idle connection at about the same time.
+    if (cand !== list[0]) {
+      if (!session.isClosed()) await session.conn.close();
+      await session.open();
+    }
     const got = await run.ss.syncP2P(session.conn, { own: run.own, dst: run.ia, key: cand.key, replyMs: run.syncMs ?? SYNC_MS });
     if (got) { lastSync.set(run.ia, Date.now()); hit = { ...cand, got }; break; }
-    if (session.isClosed()) break;
   }
   if (!hit) fail('secureNoSync', { tried: list.map((x) => x.source), commissioning: order });
   hook.setKey(hit.key);

@@ -3,7 +3,7 @@ import { LD_OPS } from '../../shared/core/load-steps.js';
 import { propertyLocation, findPropertySegment, inlineForSize, propertyData, propertySegmentsOf, mergeLoadedProperty, sameObject, loadImageRange, propertyWriteData, COUNT_OFFSET } from './prop-image.js';
 import { tablePlaceholder } from './device-tables.js';
 import { TABLE_OF_INDEX, PROP_PLACEHOLDER_DATA, absSegmentWritesImage } from '../../shared/core/load-placeholders.js';
-import { withRealSecureSteps, secureConnect, writeSecureTable, extWriteFailed, secureGap } from './load-secure.js';
+import { withRealSecureSteps, requireNoGroupKeys, secureConnect, writeSecureTable, extWriteFailed, secureGap } from './load-secure.js';
 import { segmentKnownWhole } from './param-octets.js';
 import { readDeviceApdu } from '../../shared/core/apdu-discover.js';
 import { normalizeApdu, etsFallbackApdu, APDU_STD, SECURE_APDU_OVERHEAD } from '../../shared/core/apdu.js';
@@ -44,6 +44,10 @@ const M112_CONTROL_LENGTH = 11;
 const PROPERTY_LSM = new Set([0x0705, 0x2705, 0x5705]);
 const HAS_APDU = new Set([0x0705, 0x2705, 0x5705, 0x07b0, 0x27b0, 0x57b0, 0x0912, 0x091a, 0x2920]);
 export const maskHasLongApdu = (mask) => HAS_APDU.has(mask);
+const MASK_0012 = 0x0012;
+const isIpSecureStep = (s) => s?.origin?.what === 'ipSecure';
+const ipSecure0012 = (mask, expect, steps) => mask === MASK_0012 && !!expect?.secure && expect.propertyExt === true && (steps ?? []).some(isIpSecureStep);
+export const planHasLongApdu = (mask, plan) => maskHasLongApdu(mask) || ipSecure0012(mask, plan?.expect, plan?.steps);
 const INDEX_OF_TYPE = Object.freeze({
   systemB: SYSTEM_B_OBJECT_INDEX,
   bcu2: { 0: 0, 1: 1, 2: 2, 3: 3 },
@@ -942,6 +946,8 @@ export async function runProcedure(steps, session, options = {}) {
   const sec = expect.secure ? options.secureRun ?? null : null;
   if (expect.secure && !sec) fail('secureUnsupported', { reason: 'notYet' });
   if (sec) steps = withRealSecureSteps(steps, sec, fail, expect.secureLimits ?? null);
+  const secure0012 = !!sec && ipSecure0012(maskNumber(expect.mask), expect, steps);
+  if (secure0012) requireNoGroupKeys(steps, sec, fail);
   const identity = expect.identityPlaces ? { places: expect.identityPlaces } : null;
   const plan = planProcedure(steps, { image, tables, values, secure, secureConnection: !!sec, part, propertyTypes, identity });
   const planArgs = { image, tables, values, secure, secureConnection: !!sec, part, propertyTypes, identity };
@@ -952,7 +958,7 @@ export async function runProcedure(steps, session, options = {}) {
     session, T, wait, signal, plan, tables, beforeConnect: typeof beforeConnect === 'function' ? beforeConnect : null, assocFormat: null, assocAsked: false, values, m112ControlLength, lsmVia, verifyAuto: verifyMode !== false, memExt: expect.memoryExt === true, part, readDiff: readDiff === true, loadedImage, prefer, toFull: part && !prefer && typeof toFull === 'function' ? toFull : null, standardCheck: standardCheck === true, tableSkip: new Set(tablePolicy?.skipUnchanged ?? []), bridgeGaps: tablePolicy?.bridgeGaps === true, tableDelta: [...(tablePolicy?.delta ?? [])], toFullDone: false, fullRewritten: new Set(), planArgs, preferState: null, work: null, workBase: 0, workRatio: 0, inner: 0, family: null, mask: null, way: null,
     vars: { EnableSegmentWrite: plan.autoSegmentWrite },
     located: new Map(), objCache: newObjectCache(), preLocated: false, extDesc: new Map(), pdtCache: new Map(), propTypes: propertyTypes, propExt: expect.propertyExt === true, errorMap: [], diffObjects: new Set(), saved: new Map(), mcbBefore: new Map(), mcbPre: new Map(), mcbStamp: new Map(), koBase: new Map(), koRewritten: new Set(), koObjects: koDiffObjects(planned, tablePolicy?.delta), stampObjects: stampDiffObjects(planned, !!prefer), baseSame: new Map(), fillObjects: new Set(), written: new Map(), touched: new Set(), preStamp: new Map(), allocMode: new Map(), unchanged: new Set(), unchangedRewritten: new Set(),
-    sec, apduRetryPossible: options.apduRetryPossible !== false, deviceApdu: options.deviceApdu ?? null, apduDevice: null, apduAssumed: null, images: [], ignored: [], issues: [...plan.issues], bytes: 0, wrote: false, unloaded: false, lsmSeen: new Map(), completedLsm: new Set(), restarted: false, executed: 0, skipped: 0, current: null,
+    sec, ipSecure0012: secure0012, apduRetryPossible: options.apduRetryPossible !== false, deviceApdu: options.deviceApdu ?? null, apduDevice: null, apduAssumed: null, images: [], ignored: [], issues: [...plan.issues], bytes: 0, wrote: false, unloaded: false, lsmSeen: new Map(), completedLsm: new Set(), restarted: false, executed: 0, skipped: 0, current: null,
   };
   const emit = (e) => { try { progress({ ...e, count: plan.entries.length, bytes: { done: c.bytes, total: Math.max(plan.plannedBytes, c.bytes), planned: plan.plannedBytes, known: c.bytesKnown === true || e.kind === 'bytes' }, work: workState(c) }); } catch { } };
   c.handlerOpts = { expect, expectMask, wayApdu, differential, verifyMode, authorize, m112ControlLength, emit };
@@ -1184,6 +1190,7 @@ function familyChecks(c, mask, expect) {
       continue;
     }
     if (family === 'bcu1' && c.propExt && (s.op === 'WriteProp' || s.op === 'LoadImageProp') && (s.target?.objectType ?? s.object?.type) === IP_OBJECT_TYPE) { e.locate = true; continue; }
+    if (mask === MASK_0012 && c.propExt && expect?.secure && s.op === 'InvokeFunctionProp' && isIpSecureStep(s)) { e.ext = { type: IP_OBJECT_TYPE, instance: (s.object.occurrence ?? 0) + 1 }; continue; }
     if ((family === 'bcu1' || family === 'coupler1') && (LSM_OPS.has(s.op) || /Prop$|RelMem$/.test(s.op))) fail('unsupportedStep', { index: e.index, op: s.op, reason: 'family', family });
     if (FUNCTION_OPS.has(s.op) && c.propExt && s.object?.type !== undefined) e.ext = { type: s.object.type, instance: (s.object.occurrence ?? 0) + 1 };
     if (s.op !== 'DeclarePropDesc' && (s.target?.objectType !== undefined || s.object?.type !== undefined)) {
@@ -1668,7 +1675,8 @@ async function locateTarget(c, e) {
   const { type, occurrence } = entrySearch(e);
   const key = `${type}.${occurrence}`;
   if (c.located.has(key)) return c.located.get(key);
-  const found = c.propExt && c.family === 'bcu1' ? { index: await locateIndex(c, type, occurrence, e.step.PropId), ext: { type, instance: occurrence + 1 } }
+  const found = c.ipSecure0012 && type === IP_OBJECT_TYPE ? { ext: { type, instance: occurrence + 1 } }
+    : c.propExt && c.family === 'bcu1' ? { index: await locateIndex(c, type, occurrence, e.step.PropId), ext: { type, instance: occurrence + 1 } }
     : c.propExt ? { ext: { type, instance: occurrence + 1 } } : { index: await locateIndex(c, type, occurrence, e.step.PropId) };
   c.located.set(key, found);
   return found;
@@ -1909,13 +1917,14 @@ function mergeWithDevice(data, mask, read) {
 const APDU_READ_TRIES = 3;
 const PID_MAX_APDU_LENGTH = 56;
 async function negotiateApdu(c, found) {
-  if (c.family === 'router') c.session.limitMemoryServices(MEMORY_SERVICE_LIMIT);
+  const properties = c.ipSecure0012 && found === MASK_0012;
+  if (c.family === 'router' || properties) c.session.limitMemoryServices(MEMORY_SERVICE_LIMIT);
   c.apduAssumed = null;
-  if (c.wayApdu === null || c.wayApdu === undefined || !HAS_APDU.has(found)) return;
+  if (c.wayApdu === null || c.wayApdu === undefined || !(maskHasLongApdu(found) || properties)) return;
   let device = normalizeApdu(c.deviceApdu?.get?.());
   if (device === null) {
-    device = await readDeviceApdu(c.session, found);
-    for (let n = 1; c.sec && device === null && n < APDU_READ_TRIES; n++) device = await readDeviceApdu(c.session, found);
+    device = await readDeviceApdu(c.session, found, { properties });
+    for (let n = 1; c.sec && device === null && n < APDU_READ_TRIES; n++) device = await readDeviceApdu(c.session, found, { properties });
     if (device !== null) c.deviceApdu?.set?.(device);
   }
   const way = normalizeApdu(c.wayApdu);
@@ -1938,15 +1947,62 @@ function withApduUnknown(c, err) {
   return e;
 }
 
+function requireMask(found, o, secured) {
+  if (o.expectMask === null || maskAccepted(found, o.expectMask, o.expect.maskCompatible)) return;
+  if (found === 0xffff && !secured) fail('secureUnsupported', { reason: 'device' });
+  fail('maskMismatch', { expected: hex(o.expectMask), found: hex(found) });
+}
+
+async function requireIpObject(session) {
+  const b = (await session.readPropExt(IP_OBJECT_TYPE, 1, 1))?.data;
+  if (!b || b.length < 2 || ((b[0] << 8) | b[1]) !== IP_OBJECT_TYPE) fail('resourceNotFound', { objectType: IP_OBJECT_TYPE, occurrence: 0, pid: 1 });
+}
+
+async function requireIpSecureProperties(c) {
+  const need = new Map();
+  for (const e of c.plan.entries) {
+    const s = e.step;
+    if (e.op !== 'WriteProp' || !isIpSecureStep(s)) continue;
+    need.set(s.PropId, Math.max(need.get(s.PropId) ?? 1, (s.StartElement ?? 1) + (s.Count ?? 1) - 1));
+  }
+  for (const [pid, count] of need) {
+    const d = await c.session.propDescriptionExt(IP_OBJECT_TYPE, 1, pid);
+    if (!d || d.max < count) fail('resourceNotFound', { objectType: IP_OBJECT_TYPE, instance: 1, pid, needed: count, found: d?.max ?? 0 });
+  }
+}
+
+async function requireExtendedMemory(session) {
+  const address = 0x0104;
+  if (!(await session.readMemExt(address, 1))) fail('refused', { address, size: 1, reason: 'read' });
+}
+
+async function memoryChecks(session, expect) {
+  for (const x of expect.memoryReads ?? []) {
+    const b = await session.readMem(x.address, x.length);
+    if (x.name !== 'DeviceManufacturerId' || !b || b.length < x.length || !Number.isInteger(expect.manufacturer)) continue;
+    const got = b.reduce((n, v) => n * 256 + v, 0);
+    const mod = 256 ** x.length;
+    const same = (m) => m % mod === got;
+    if (!same(expect.manufacturer) && !(expect.manufacturerCompatible ?? []).some(same)) fail('manufacturerMismatch', { expected: hex(expect.manufacturer), found: hex(got) });
+  }
+}
+
 async function afterConnect(c, o) {
   const { session } = c;
   c.wayApdu = o.wayApdu;
-  const found = c.sec ? await secureConnect(c, { fail, negotiate: (mask) => negotiateApdu(c, mask), apduUnknown: (need) => apduUnknownError(c, need) }) : await session.deviceDescriptor();
+  const negotiate = async (mask) => {
+    if (c.ipSecure0012) {
+      requireMask(mask, o, true);
+      await memoryChecks(session, o.expect);
+      await requireIpObject(session);
+      if (c.memExt) await requireExtendedMemory(session);
+      await requireIpSecureProperties(c);
+    }
+    await negotiateApdu(c, mask);
+  };
+  const found = c.sec ? await secureConnect(c, { fail, negotiate, apduUnknown: (need) => apduUnknownError(c, need) }) : await session.deviceDescriptor();
   if (found === null || found === undefined) fail('noReply', { what: 'deviceDescriptor' });
-  if (o.expectMask !== null && !maskAccepted(found, o.expectMask, o.expect.maskCompatible)) {
-    if (found === 0xffff && !c.sec) fail('secureUnsupported', { reason: 'device' });
-    fail('maskMismatch', { expected: hex(o.expectMask), found: hex(found) });
-  }
+  requireMask(found, o, !!c.sec);
   if (c.family === null || c.mask !== found) familyChecks(c, found, o.expect);
   const props = !NO_PROPERTIES.has(found);
   c.wayApdu = o.wayApdu;
@@ -1957,16 +2013,6 @@ async function afterConnect(c, o) {
     const raw = b && b.length >= 2 ? (b[0] << 8) | b[1] : null;
     const got = raw === null ? null : MANUFACTURER_MAP.get(raw) ?? raw;
     if (got !== null && got !== o.expect.manufacturer && !(o.expect.manufacturerCompatible ?? []).includes(got)) fail('manufacturerMismatch', { expected: hex(o.expect.manufacturer), found: hex(got) });
-  };
-  const memoryChecks = async () => {
-    for (const x of o.expect.memoryReads ?? []) {
-      const b = await session.readMem(x.address, x.length);
-      if (x.name !== 'DeviceManufacturerId' || !b || b.length < x.length || !Number.isInteger(o.expect.manufacturer)) continue;
-      const got = b.reduce((n, v) => n * 256 + v, 0);
-      const mod = 256 ** x.length;
-      const same = (m) => m % mod === got;
-      if (!same(o.expect.manufacturer) && !(o.expect.manufacturerCompatible ?? []).some(same)) fail('manufacturerMismatch', { expected: hex(o.expect.manufacturer), found: hex(got) });
-    }
   };
   const readSerial = async () => {
     const mem = SERIAL_MEMORY.get(found);
@@ -2052,7 +2098,7 @@ async function afterConnect(c, o) {
     if (c.family === 'systemB') await partialImageStamp(c);
     if (c.family === 'systemB') await switchPartialToFull(c);
   } else {
-    await memoryChecks();
+    await memoryChecks(session, o.expect);
     await checkManufacturer();
     await patchManufacturer();
     await checkHardwareType(false);

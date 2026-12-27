@@ -21,8 +21,8 @@ export function routerApduOfBytes(b) {
   return Math.min(APDU_MAX, Math.max(APDU_STD, v));
 }
 
-export async function readDeviceApdu(session, mask) {
-  if (!Number.isInteger(mask) || NO_PROPERTIES.has(mask)) return null;
+export async function readDeviceApdu(session, mask, { properties = false } = {}) {
+  if (!Number.isInteger(mask) || (NO_PROPERTIES.has(mask) && !properties)) return null;
   try {
     return apduOfBytes(await session.readProp(PID_MAX_APDU_LENGTH, 0));
   } catch (e) {

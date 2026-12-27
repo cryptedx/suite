@@ -9,7 +9,7 @@ const SECURITY_OBJECT = 17;
 const IP_OBJECT = 11;
 export const SECURED_FAMILIES = [3, 4, 5];
 const PID = { securityMode: 51, toolKey: 56, passwordHashes: 93, secureFamilies: 94, deviceAuthCode: 92, tunnellingUsers: 97 };
-const IP_MASKS = new Set([0x091a, 0x57b0]);
+const IP_MASKS = new Set([0x0012, 0x091a, 0x57b0]);
 
 export async function deactivateOnDevice({ link, ia, mask = null, secure, signal = null, timing = {}, sleep, maxWay = null, onIssue = null }) {
   const T = { ...PROG_TIMING, repeats: 3, ...timing };
