@@ -66,6 +66,10 @@
               <input type="file" id="catalog-import" accept=".knxprod,.vd4,.vd5" multiple hidden>
             </label>
             <button id="catalog-online" class="tool-btn" type="button" title="Produkte im Online-Katalog der KNX Association suchen und in den Katalog laden" data-i18n-title hidden><span class="mdi mdi-cloud-search-outline"></span><span class="tool-btn-text" data-i18n>Online-Katalog</span></button>
+            <button id="catalog-check" class="tool-btn is-framed" type="button" title="Produkte im Katalog und Geräte des offenen Projekts mit der gespeicherten Online-Liste vergleichen" data-i18n-title hidden><span class="mdi mdi-compare-horizontal"></span><span class="tool-btn-text" data-i18n>Auf neue Versionen prüfen</span></button>
+            <button id="catalog-load-updates" class="tool-btn is-framed" type="button" title="Angehakte Produkte nacheinander in den Katalog laden" data-i18n-title hidden><span class="mdi mdi-tray-arrow-down"></span><span class="tool-btn-text"></span></button>
+            <button id="catalog-only-project" class="tool-btn" type="button" title="Nur Produkte zeigen, die im offenen Projekt verwendet werden" data-i18n-title hidden><span class="mdi mdi-home-outline"></span><span class="tool-btn-text"></span></button>
+            <button id="catalog-only-open" class="tool-btn" type="button" title="Aktuelle Produkte ausblenden" data-i18n-title hidden><span class="mdi mdi-filter-outline"></span><span class="tool-btn-text" data-i18n>Nur Offenes</span></button>
             <button id="catalog-maker-icons" class="tool-btn" type="button" title="Symbole der Hersteller von der KNX Association laden und im Katalogbaum zeigen" data-i18n-title><span class="mdi mdi-image-sync-outline"></span><span class="tool-btn-text" data-i18n>Herstellericons laden</span></button>
             <button id="catalog-export" class="tool-btn" type="button" disabled title="Zum Exportieren zuerst Produkte im Katalog markieren" data-i18n-title><span class="mdi mdi-tray-arrow-up"></span><span class="tool-btn-text" data-i18n>Exportieren</span></button>
             <button id="catalog-open" class="tool-btn" type="button" disabled><span class="mdi mdi-tune-variant"></span><span class="tool-btn-text" data-i18n>Öffnen</span></button>
@@ -80,12 +84,14 @@
             <div id="catalog-tree" class="cat-tree" role="tree" data-tooltip-at="mouse"></div>
           </aside>
           <section class="cat-main">
+            <div id="catalog-quota" class="cat-quota" role="status" hidden></div>
             <div id="catalog-list" class="cat-list"></div>
             <p id="catalog-empty" class="empty-hint" data-i18n hidden>Der Katalog ist leer.</p>
           </section>
         </div>
         <div class="cat-bottom">
           <span id="catalog-count" class="catalog-count"></span>
+          <span id="catalog-updates-foot" class="cat-updates-foot"></span>
         </div>
       </section>
 

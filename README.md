@@ -27,6 +27,17 @@ See which program is working on which device, what it reads, changes or writes, 
 
 ![Comparing a device with the project](docs/images/mcp-compare.png)
 
+### Catalog: check for new versions
+
+One click in the **Catalog** tab compares your catalog and the devices of the open project with what is available online.
+
+- **Online status per product**: newer version available, current, or not in your catalog yet. Devices of the project that are missing in the catalog appear in grey, with their addresses.
+- **Load only what you need**: newer and missing products of your project are already checked. Loading adds them to the catalog and keeps the old versions. The project and the devices on the bus stay unchanged.
+- **Goes online only when you click.** It asks only for the manufacturers in your project and catalog and keeps the list on your computer for the next check.
+- **Sources**: the online catalog of the KNX Association, OpenKNX and, if you have a token and click "Keep searching", the KNX Product Search Database. For that one you see how many downloads you have left today.
+
+![The Catalog tab shows newer versions and missing products](docs/images/catalog-updates.png)
+
 ### KNX IP Secure and tunnels
 
 - **Pick a fixed tunnel** for a connection. The app then uses only that one and tells you when it is in use.

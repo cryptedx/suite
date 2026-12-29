@@ -445,6 +445,8 @@ async function start(spec, settings, preloaded = null) {
     onContextPick: (action) => ctx.catalogContextPick?.(action),
     onSelect: () => { ctx.onCatalogSelect?.(); if (ctx.view === 'catalog' || ctx.catalogInProject?.()) renderProps(); },
     extra: () => ctx.catalogExtra?.() ?? null,
+    updates: !!config.features.onlineCatalog,
+    project: () => ctx.catalogProject?.() ?? null,
     onNode: () => { ctx.renderCatalogContext?.(); ctx.renderCatalogBar?.(); },
     onBeforeOverwrite: () => ctx.flushSaves(),
     onReplaced: (list) => { for (const x of list) if (x?.from) ctx.deviceUndo?.forgetCatalog(x.from); ctx.replaceTabs(list); },

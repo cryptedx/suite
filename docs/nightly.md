@@ -101,6 +101,17 @@ Der Test am echten Chip wird übersprungen, wenn der Bildschirm sicher erkannt g
 
 Teile: `src/shared/ui/settings-key.js` (Kürzel), `src/shared/desktop-kit/menu.mjs` (Eintrag), `src/shared/desktop-kit/settings-bridge.mjs` (Verbindung zur Seite).
 
+## Katalog auf neue Versionen prüfen
+
+Im Reiter „Katalog“ vergleicht „Auf neue Versionen prüfen“ den Katalog und die Geräte des offenen Projekts mit dem Online-Angebot. Die Spalte „Online-Status“ zeigt das Ergebnis, „Im Projekt“ die Adressen. Geräte des Projekts, die im Katalog fehlen, stehen grau in der Liste. „{n} laden“ holt das Angehakte nacheinander in den Katalog; alte Versionen bleiben daneben, Projekt und Bus ändern sich nicht.
+
+- Ins Netz geht es nur auf Klick. Der Vergleich läuft gegen die gespeicherte Liste; geholt werden nur Hersteller, die im Projekt oder Katalog vorkommen und noch fehlen. „Online-Liste auffrischen“ holt sie neu.
+- Eine solche Teilliste gilt im Dialog „Online-Katalog“ als nicht geladen: Dort holt die App wie bisher alles.
+- Verglichen wird die Applikation (Hersteller und Nummer), nicht der Name. Gibt es online nur dieselbe Bestellnummer mit anderer Applikation, steht „Version nicht vergleichbar“ da.
+- Die KNX Product Search Database wird nur über „Weiter suchen“ gefragt und braucht den Token aus den Einstellungen. Verbrauch und Tagesgrenze meldet der Dienst selbst. Was nicht mehr passt, bleibt angehakt. Bricht der Import ab, wird eine schon geholte Datei nicht noch einmal geladen, solange die App läuft.
+
+Teile: `src/shared/core/catalog-updates.js` (Zuordnung und Zustände), `src/shared/ui/catalog-updates.js` (Bedienung), Einhängepunkte in `src/shared/ui/catalog-view.js`, `src/editor/core/online-catalog.js` (Vergleich und Teilliste), `src/editor/server/store/product-search.js` (Kontingent).
+
 ## MCP-Server für KI-Programme
 
 Über den MCP-Server kann ein KI-Programm das in der App geöffnete Projekt lesen und bearbeiten, ohne das Fenster zu bedienen. MCP ist der gemeinsame Standard dafür; viele Programme können ihn, etwa Claude, Codex, Cursor oder VS Code. Ab Werk ist der Server aus. Geschaltet wird er in der App unter **Einstellungen > MCP-Server**, Ausschalten wirkt sofort. Dort steht auch, welches Programm ihn zuletzt benutzt hat (nach dessen eigener Angabe, nur bis zum Beenden der App). Er läuft nur auf diesem Mac, nicht im Netzwerk. Entstanden ist er für Claude Code, daher heißen Dateien, Schlüsselbund-Eintrag und Skript noch so. Er hängt an einem eigenen Schlüssel im macOS-Schlüsselbund („OpenKNX Suite Nightly Claude-Zugang“).
@@ -200,6 +211,7 @@ Teile: `nightly/claude-zugang.mjs` (Schalter und MCP-Server), `src/editor/server
 | Passwörter, Codes und Schlüssel verdeckt, bis man auf das Auge klickt (`tests/editor/secret-fields.test.mjs`) | enthalten |
 | Laden zu Ende bringen, wenn die Schnittstelle dabei die Adresse des eigenen Tunnels ändert (`tests/editor/ip-secure-mask-0012.test.mjs`, `tests/editor/tunnel-choice.test.mjs`) | enthalten; an einem echten Gerät noch nicht erprobt. Manche Schnittstelle übernimmt neue Tunneladressen sofort, ohne Neustart, und trennt dann die Verbindung zum Gerät. Die App öffnet den Tunnel einmal neu und lädt von vorn |
 | Tunneltabelle ab 0 für einzelne Schnittstellen, nur mit `[Tunnel ab 0]` (`tests/editor/ip-secure-tunnel-table-from-0.test.mjs`) | Versuch, aus |
+| Katalog auf neue Versionen prüfen (`tests/editor/catalog-updates.test.mjs`, `tests/editor/product-search-quota.test.mjs`) | enthalten |
 | Bauwerkzeug mit repariertem `tar` (`tests/nightly/bauwerkzeug-tar.test.mjs`) | enthalten, siehe „Reparierte Pakete im Bauwerkzeug“ |
 | Zuordnung der Tunnel zu Benutzern bei IP Secure (`tests/editor/ip-secure-tunnel-users.test.mjs`) | geprüft, bleibt: Die Zählung ab 1 ist richtig. Manche Schnittstelle vergibt trotzdem jeweils den nächsten Tunnel; der letzte Zugang geht dort nicht (siehe „Versuch: Tunneltabelle ab 0“) |
 

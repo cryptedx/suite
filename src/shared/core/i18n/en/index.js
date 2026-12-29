@@ -3,6 +3,7 @@ import mcp from './mcp.js';
 import touchId from './touch-id.js'; // Texte der Nightly, unten angehängt: So bleiben die Zeilen von OpenKNX unberührt
 import tunnelChoice from './tunnel-choice.js';
 import secretField from './secret-field.js';
+import catalogUpdates from './catalog-updates.js';
 import common from './common.js';
 import shell from './shell.js';
 import catalog from './catalog.js';
@@ -28,4 +29,4 @@ import interfaceAddress from './interface-address.js';
 
 export const PARTS = { common, shell, catalog, device, project, buildings, groups, server, start, date, color, diagnostics, desktop, onlineCatalog, select, programming, searchFolders, master, extensions, testsuite, update, interfaceAddress };
 export const en = Object.assign({}, ...Object.values(PARTS));
-Object.assign(en, touchId, claude, mcp, tunnelChoice, secretField);
+Object.assign(en, touchId, claude, mcp, tunnelChoice, secretField, catalogUpdates);

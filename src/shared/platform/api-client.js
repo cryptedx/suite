@@ -806,7 +806,8 @@ export function createApiClient({ transport, lang = () => 'de-DE', uiLang = SOUR
     },
     onlineCatalog: {
       status: (market) => call('GET', `online-catalog${market ? `?market=${enc(market)}` : ''}`),
-      refresh: (market, opts) => runJob('online-catalog/refresh/jobs', (id) => `online-catalog/refresh/jobs/${enc(id)}`, { ...(market && { market }) }, { ...opts, kind: 'onlineIndex' }, onlineIndexResult),
+      refresh: (market, { manufacturers, ...opts } = {}) => runJob('online-catalog/refresh/jobs', (id) => `online-catalog/refresh/jobs/${enc(id)}`, { ...(market && { market }), ...(manufacturers && { manufacturers }) }, { ...opts, kind: 'onlineIndex' }, onlineIndexResult),
+      compare: ({ items, makers, lang }) => call('POST', 'online-catalog/compare', { items, makers, ...(lang && { lang }) }),
       search: (market, q, { lang, limit, manufacturer, app } = {}) => call('GET', `online-catalog/search?${new URLSearchParams({ ...(market && { market }), q: q ?? '', ...(lang && { lang }), ...(limit && { limit: String(limit) }), ...(manufacturer && { manufacturer: String(manufacturer) }), ...(app && { app: String(app) }) })}`),
       async download(market, id, lang, { signal } = {}) {
         const r = await req('POST', 'online-catalog/download', { signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...(market && { market }), id, ...(lang && { lang }) }) });
@@ -834,6 +835,7 @@ export function createApiClient({ transport, lang = () => 'de-DE', uiLang = SOUR
     productSearch: {
       status: () => call('GET', 'product-search'),
       check: ({ force = false } = {}) => call('GET', `product-search/check${force ? '?force=1' : ''}`),
+      quota: () => call('GET', 'product-search/quota'),
       manufacturers: () => call('GET', 'product-search/manufacturers'),
       async search(q, { manufacturer, offset, limit, signal } = {}) {
         const r = await req('GET', `product-search/search?${new URLSearchParams({ q: q ?? '', ...(manufacturer && { manufacturer: String(manufacturer) }), ...(offset && { offset: String(offset) }), ...(limit && { limit: String(limit) }) })}`, { signal });

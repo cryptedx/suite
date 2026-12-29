@@ -8,6 +8,7 @@ import {
 export const MAX_RETRIES = 2;
 const MAX_WAIT_MS = 30_000;
 const MAX_JSON_BYTES = 16 * 1048576;
+const MAX_ME_BYTES = 256 * 1024;
 const MAX_FILE_BYTES = 128 * 1048576;
 const SEARCH_TIMEOUT_MS = 60_000;
 const FILE_TIMEOUT_MS = 300_000;
@@ -148,6 +149,19 @@ export function createProductSearch({ token = () => '', masterOf = null, fetch =
     return value;
   }
 
+  // `/api/me` nennt auch Kontodaten: Nur das Kontingent verlässt diese Funktion. `limit` 0 heißt unbegrenzt.
+  async function quota({ signal } = {}) {
+    const res = await request(new URL('/api/me', base), { signal, timeoutMs: CHECK_TIMEOUT_MS, maxRetries: 0 });
+    let q;
+    try { q = JSON.parse((await readCapped(res, MAX_ME_BYTES)).toString('utf8'))?.quota; } catch (e) { if (e instanceof ProductSearchError) throw e; throw productSearchError('format', FORMAT_TEXT); }
+    const count = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
+    const used = count(q?.used);
+    const limit = count(q?.limit);
+    if (used === null || limit === null) throw productSearchError('format', FORMAT_TEXT);
+    const reset = new Date(typeof q.resetAt === 'string' ? q.resetAt : NaN);
+    return { used, limit, remaining: limit ? count(q.remaining) ?? Math.max(0, limit - used) : null, resetAt: Number.isFinite(reset.getTime()) ? reset.toISOString() : null };
+  }
+
   function remember(it, t) {
     hits.delete(it.id);
     hits.set(it.id, { sha256: it.sha256, size: it.size, file: it.file, type: it.type, at: t });
@@ -168,7 +182,7 @@ export function createProductSearch({ token = () => '', masterOf = null, fetch =
     return { bytes, fileName: hit.file, type: hit.type, sha256: sha };
   }
 
-  return { status, check, manufacturers, search, download, ProductSearchError };
+  return { status, check, quota, manufacturers, search, download, ProductSearchError };
 }
 
 async function drain(res) { try { await res.arrayBuffer(); } catch { } }

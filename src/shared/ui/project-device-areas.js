@@ -58,7 +58,7 @@ export function createProjectDeviceAreas(sh) {
       tree.style.width = '';
       pane.catTreeSlot.append(tree);
     }
-    if (catalog.parentNode !== pane.catalogSlot) { pane.catalogSlot.append(catalog); ctx.catalog.render(); }
+    if (catalog.parentNode !== pane.catalogSlot) { pane.catalogSlot.append(catalog); ctx.catalog.render(); } else ctx.catalog.syncProject();
     catalog.hidden = false;
     for (const b of catalog.querySelectorAll('.cat-toolbar .tool-btn:not([title])')) b.title = b.textContent.trim();
     const btn = takeButton();

@@ -27,7 +27,7 @@ async function languageFor(it, rest, memo, { lang, onPrompt }) {
   return r.lang;
 }
 
-export async function downloadOnline({ api, market = '', items, lang, signal, stopped = () => false, onProgress, onPrompt }) {
+export async function downloadOnline({ api, market = '', items, lang, signal, stopped = () => false, onProgress, onPrompt, onFile }) {
   const files = [];
   const bad = [];
   const memo = { lang: '' };
@@ -39,7 +39,9 @@ export async function downloadOnline({ api, market = '', items, lang, signal, st
     if (stopped()) break;
     try {
       const r = await api.download(market, it.id, l || undefined, { signal });
-      files.push(new File([r.blob], r.name));
+      const file = new File([r.blob], r.name);
+      files.push(file);
+      onFile?.(it, file);
     } catch (e) {
       if (stopped()) break;
       bad.push(`${it.name}: ${e?.message ?? e}`);

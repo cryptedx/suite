@@ -1,6 +1,7 @@
 import { N_ } from '../../shared/core/i18n.js';
 import { ETS5_SCHEMA } from '../../shared/core/schema-caps.js';
 import { etsVersion } from '../../shared/core/format.js';
+import { orderKey } from '../../shared/core/catalog-updates.js';
 import { compileOnline, onlineValue, entryMaker, entryMakerName } from '../../shared/core/online-search.js';
 import { MAKER_OPENKNX, MAKER_PRIVATE } from '../../shared/core/meta.js';
 import { createImportJobs } from '../../shared/core/import-jobs.js';
@@ -161,6 +162,27 @@ function manufacturerFilter(manufacturer) {
   return Number.isInteger(n) && n > 0 ? (e) => e.m === n && !entryMaker(e) : null;
 }
 
+
+// Abgleich eines Produkts mit der gespeicherten Liste. `base` ist Hersteller und Nummer der Applikation (M-XXXX_NNNN), `maker` der Hersteller des Produkts.
+// Führt die Liste die Applikation mit derselben Bestellnummer, zählen nur diese Einträge. Passt nur die Bestellnummer, lässt sich die Version nicht vergleichen.
+export function compareEntries(entries, items, lang) {
+  const byBase = new Map();
+  const byOrder = new Map();
+  const put = (map, key, e) => { const l = map.get(key); if (l) l.push(e); else map.set(key, [e]); };
+  for (const e of entries) {
+    if (typeof e.app === 'string') put(byBase, e.app.slice(0, 11).toUpperCase(), e);
+    if (orderKey(e.o)) put(byOrder, `${e.m}|${orderKey(e.o)}`, e);
+  }
+  const newest = (list) => list.reduce((a, e) => ((e.v ?? -1) > (a.v ?? -1) ? e : a));
+  return items.map((it) => {
+    const order = orderKey(it?.order);
+    const hits = byBase.get(String(it?.base ?? '').toUpperCase()) ?? [];
+    const own = order ? hits.filter((e) => orderKey(e.o) === order) : [];
+    if (hits.length) return { state: 'found', item: resultItem(newest(own.length ? own : hits), lang) };
+    return { state: order && byOrder.has(`${Number(it?.maker)}|${order}`) ? 'unclear' : 'none', item: null };
+  });
+}
+
 export function productFileName(entry, lang) {
   const app = textIn(entry.a, lang, entry.a['']);
   const raw = [entry.mn, entry.o, app && `${app}${entry.v == null ? '' : ` ${etsVersion(entry.v)}`}`].filter(Boolean).join(' - ') || entry.id;
@@ -241,11 +263,18 @@ export function createOnlineCatalog({ fetch, store, unzip, headers = {}, base = 
     };
   }
 
-  async function refresh(market, { progress = () => {}, signal } = {}) {
+  // Zwei Läufe zugleich schreiben nacheinander, sonst ginge der Stand des einen verloren.
+  let saving = Promise.resolve();
+  const inTurn = (fn) => { const run = saving.then(fn); saving = run.catch(() => {}); return run; };
+
+  // `manufacturers`: nur diese Hersteller holen, alle anderen bleiben, wie sie gespeichert sind. Ohne vollständige Liste entsteht eine Teilliste
+  // mit `covered` und ohne Datum; der Online-Katalog lädt dann beim Öffnen weiterhin alles.
+  async function refresh(market, { progress = () => {}, signal, manufacturers } = {}) {
     const m = await chosenMarket(market);
     progress({ step: 'markets', done: 0, total: 1 });
     const mk = parseMarkets(parseJson(await request(OC_PATHS.markets, {}, signal)));
-    const list = parseManufacturers(await request(OC_PATHS.manufacturers, {}, signal));
+    const only = manufacturers ? new Set(manufacturers) : null;
+    const list = parseManufacturers(await request(OC_PATHS.manufacturers, {}, signal)).filter((id) => !only || only.has(id));
     progress({ step: 'index', done: 0, total: list.length });
     const results = new Array(list.length);
     let next = 0;
@@ -261,24 +290,35 @@ export function createOnlineCatalog({ fetch, store, unzip, headers = {}, base = 
     await Promise.all(Array.from({ length: Math.min(parallel, list.length) }, worker));
     signal?.throwIfAborted?.();
     const fetchedAt = now();
-    const idx = {
-      format: INDEX_FORMAT, market: m, fetchedAt,
-      manufacturers: results.map((r) => ({ id: r.id, name: r.name, version: r.version, count: r.entries.length })),
-      entries: results.flatMap((r) => r.entries),
-    };
     progress({ step: 'save', done: 0, total: 1 });
-    await store.put('markets', { ...mk, fetchedAt });
-    await store.put(`index:${m}`, idx);
-    await store.put('state', { market: m });
-    memo.clear();
-    memo.set(m, idx);
-    return status(m);
+    return inTurn(async () => {
+      const old = only ? await loadIndex(m) : null;
+      const idx = {
+        format: INDEX_FORMAT, market: m, fetchedAt: only ? old?.fetchedAt ?? null : fetchedAt,
+        ...(only && !old?.fetchedAt && { covered: [...new Set([...(old?.covered ?? []), ...only])] }),
+        manufacturers: [...(old?.manufacturers ?? []).filter((x) => !only.has(x.id)), ...results.map((r) => ({ id: r.id, name: r.name, version: r.version, count: r.entries.length }))],
+        entries: [...(old?.entries ?? []).filter((e) => !only.has(e.m)), ...results.flatMap((r) => r.entries)],
+      };
+      await store.put('markets', { ...mk, fetchedAt });
+      await store.put(`index:${m}`, idx);
+      await store.put('state', { market: m });
+      memo.clear();
+      memo.set(m, idx);
+      return status(m);
+    });
+  }
+
+  // Nur gegen die gespeicherte Liste, ohne Netz. `uncovered`: Hersteller, für die noch keine Liste gespeichert ist.
+  async function compare(market, items, { lang, makers = [] } = {}) {
+    const idx = await loadIndex(await chosenMarket(market));
+    const covered = idx?.fetchedAt ? null : new Set(idx?.covered ?? []);
+    return { items: compareEntries(idx?.entries ?? [], items, lang), uncovered: covered ? makers.filter((id) => !covered.has(id)) : [] };
   }
 
   async function search(market, query, { lang, limit, manufacturer, app } = {}) {
     const m = await chosenMarket(market);
     const idx = await loadIndex(m);
-    if (!idx) return { total: 0, items: [], missing: true };
+    if (!idx?.fetchedAt) return { total: 0, items: [], missing: true };
     const q = compileOnline(query);
     const run = () => searchEntries(idx.entries, q, { lang, limit, manufacturer, app });
     return guard && q.terms.some((x) => x.kind === 'regex' && x.re) ? guard(run) : run();
@@ -302,10 +342,12 @@ export function createOnlineCatalog({ fetch, store, unzip, headers = {}, base = 
     return { bytes: knxprod, name: productFileName(e, language), mapping, lang: language };
   }
 
-  return { status, refresh, search, download, entryOf };
+  return { status, refresh, search, compare, download, entryOf };
 }
 
 export const onlineCatalogErrorText = (e, t) => (e instanceof OnlineCatalogError ? t(e.message, e.params) : String(e?.message ?? e));
+
+const makerIds = (list) => (Array.isArray(list) ? [...new Set(list.map(Number))].filter((n) => Number.isInteger(n) && n > 0 && n < 65536) : undefined);
 
 export function createOnlineCatalogRoutes(oc, { newId }) {
   const jobs = createImportJobs({ newId });
@@ -330,6 +372,10 @@ export function createOnlineCatalogRoutes(oc, { newId }) {
         const manufacturer = virtualMaker(query.manufacturer) ? String(query.manufacturer).toLowerCase() : Number(query.manufacturer) || undefined;
         return { status: 200, json: await oc.search(query.market || undefined, String(query.q ?? ''), { lang: query.lang || undefined, limit, manufacturer, app: query.app || undefined }) };
       }
+      if (path === 'online-catalog/compare' && method === 'POST') {
+        const items = Array.isArray(body?.items) ? body.items : [];
+        return { status: 200, json: await oc.compare(body?.market || undefined, items, { lang: body?.lang ? String(body.lang) : undefined, makers: makerIds(body?.makers) }) };
+      }
       if (path === 'online-catalog/download' && method === 'POST') {
         const r = await oc.download(body?.market || undefined, String(body?.id ?? ''), body?.lang ? String(body.lang) : undefined);
         return { status: 200, bytes: r.bytes, name: r.name, headers: { 'X-OpenKNX-Lang-Used': r.lang } };
@@ -337,7 +383,7 @@ export function createOnlineCatalogRoutes(oc, { newId }) {
       if (path === 'online-catalog/refresh/jobs' && method === 'POST') {
         const market = body?.market ? String(body.market) : undefined;
         const tag = { scope: 'window', window: window ?? null, project: null, device: null, meta: { market: market ?? null } };
-        const job = jobs.start(({ progress, signal }) => oc.refresh(market, { progress, signal }), { id: typeof body?.job === 'string' ? body.job : undefined, tag });
+        const job = jobs.start(({ progress, signal }) => oc.refresh(market, { progress, signal, manufacturers: makerIds(body?.manufacturers) }), { id: typeof body?.job === 'string' ? body.job : undefined, tag });
         return { status: 202, json: jobs.view(job) };
       }
       const m = /^online-catalog\/refresh\/jobs\/([^/]+)$/.exec(path);

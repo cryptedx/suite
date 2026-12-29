@@ -7,6 +7,7 @@ import { columnState, sortHeader } from './column-table.js';
 import { buildTableHead, highlightText } from './catalog-table.js';
 import { ask, messageBlocks } from './dialog.js';
 import { downloadOnline } from './online-download.js';
+import { quotaText } from './catalog-updates.js';
 import { createSearchBox } from './search-box.js';
 import { uiSelect } from './ui-select.js';
 import { t, tn, locale } from './i18n.js';
@@ -577,6 +578,7 @@ export function createOnlineCatalogDialog(host, props = {}) {
   const productSearchReady = () => RK.query.trim().length >= PRODUCT_SEARCH_MIN || !!RK.manufacturer;
   const productSearchInfoParts = () => {
     const parts = [];
+    if (RK.quota) parts.push(`${t('KNX Product Search Database')}: ${quotaText(RK.quota)}`);
     if (RK.noList) parts.push(t('Keine Herstellerliste verfügbar – Filter per „Hersteller:0008“ in der Suche'));
     if (productSearchReady()) {
       parts.push(RK.total > RK.items.length
@@ -661,7 +663,13 @@ export function createOnlineCatalogDialog(host, props = {}) {
     finishSearch();
   }
   const loadMoreProductSearch = () => { if (!RK.searching && !closed && productSearchMoreLeft()) runProductSearchSearch(true); };
+  // Verbrauch des Tageskontingents, nur Anzeige: Ohne Antwort fehlt die Zeile, laden geht trotzdem.
+  async function readProductSearchQuota() {
+    try { RK.quota = await p.api.productSearch.quota(); } catch { RK.quota = null; }
+    if (!closed && !O.busy && src === 'productSearch') drawInfo();
+  }
   async function startProductSearch() {
+    readProductSearchQuota();
     await loadHave();
     RK.manufacturers = await productSearchManufacturers();
     RK.noList = !RK.manufacturers.length;
@@ -719,6 +727,7 @@ export function createOnlineCatalogDialog(host, props = {}) {
       O.progress = null;
     }
     if (closed) return;
+    readProductSearchQuota();
     drawInfo();
     syncButtons();
     if (bad.length) {

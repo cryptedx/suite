@@ -514,6 +514,7 @@ ${t('„Nur lesen“ zeigt das Projekt ohne Änderungen. „Übernehmen“ bearb
     P.data.delete(id);
     saveOpen();
     forgetNav(id);
+    if (ctx.view === 'catalog') ctx.catalog?.render(); // Abgleich zeigt sonst weiter Geräte des geschlossenen Projekts
   }
   async function closeProject(id) {
     if (ctx.onlineRunning?.(id)) { setStatus(runText(id), 'hint'); return false; }

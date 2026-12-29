@@ -28,8 +28,9 @@ import { appName, fassungenOf, fassungSummary, displayManufacturerOf, makerSymbo
 import { etsClassOf } from '../core/schema-caps.js';
 import { createOnlineCatalogDialog } from './online-catalog-dialog.js';
 import { createToolbarFit } from './toolbar-fit.js';
+import { createCatalogUpdates } from './catalog-updates.js';
 
-const TOOL_PRIO = { 'catalog-open': 2, 'catalog-delete': 2, 'catalog-export': 1, 'catalog-online': 1, 'catalog-maker-icons': 0, 'catalog-wipe': 0 };
+const TOOL_PRIO = { 'catalog-open': 2, 'catalog-delete': 2, 'catalog-export': 1, 'catalog-online': 1, 'catalog-check': 4, 'catalog-load-updates': 5, 'catalog-only-project': 0, 'catalog-only-open': 0, 'catalog-maker-icons': 0, 'catalog-wipe': 0 };
 
 const COLUMNS = [
   { key: 'secure', title: N_('Sicherheit'), pinned: true, w: PIN_W },
@@ -39,6 +40,8 @@ const COLUMNS = [
   { key: 'medium', title: N_('Medientyp'), w: 70 },
   { key: 'appName', title: N_('Applikation'), w: 176 },
   { key: 'version', title: N_('Version'), w: 80 },
+  { key: 'inProject', title: N_('Im Projekt'), w: 150 },
+  { key: 'online', title: N_('Online-Status'), w: 310 },
   { key: 'schema', title: N_('Schema'), w: 80 },
   { key: 'added', title: N_('Importiert'), w: 90 },
 ];
@@ -144,7 +147,7 @@ export function createCatalogView(host, props) {
   const quietly = (f) => { mute = true; try { f(); } finally { mute = false; } };
   const rowOfKey = (key) => C.rows.find((x) => x.key === key);
   const sel = createTableSelection(q('#catalog-list'), {
-    attr: 'data-key', rowSel: 'tbody tr.data-row',
+    attr: 'data-key', rowSel: 'tbody tr.data-row:not(.is-missing)',
     onChange: ({ source }) => { if (mute || source === 'prune') return; updateButtons(); props.onSelect?.(); },
     onOpen: (key) => { const r = rowOfKey(key); if (r) open(r); },
     onContextMenu: (key, e) => { e.preventDefault(); const r = rowOfKey(key); if (r) openMenu(r, e); },
@@ -190,6 +193,10 @@ export function createCatalogView(host, props) {
   const toolFit = toolbar ? createToolbarFit(toolbar, { wrap: true }) : null;
   const search = createSearchBox(q('#catalog-searchbox'), { theme: 'kataloge', themeWide: true, themeFields: historyThemeFields('kataloge', CATALOG_SEARCH.products.fields), fields: CATALOG_SEARCH.products.fields, delay: () => searchDelayFor(C.rows.length), onChange: (v) => { C.filter = v; renderTree(); renderList(); } });
   q('#catalog-import').addEventListener('change', (e) => { importFiles([...e.target.files]); e.target.value = ''; }, { signal: ac.signal });
+  const updates = props.updates && q('#catalog-check') ? createCatalogUpdates({
+    host, api: props.api, rows: () => C.rows, project: () => props.project?.() ?? null, openknx: !!props.openknxCatalog, productSearch: () => !!props.productSearch?.(), lang: () => props.lang?.(),
+    importFiles: (files) => importFiles(files), importBusy: () => imp.busy, onStatus: (...a) => props.onStatus(...a), redraw: () => render(), signal: ac.signal,
+  }) : null;
   let online = null;
   q('#catalog-online')?.addEventListener('click', () => {
     if (online) return;
@@ -260,6 +267,7 @@ export function createCatalogView(host, props) {
       }
     }
     sel.prune(C.rows.map((r) => r.key));
+    updates?.reload();
     return C.products;
   }
 
@@ -275,6 +283,7 @@ export function createCatalogView(host, props) {
   }
 
   function render() {
+    updates?.syncProject();
     renderTree();
     renderList();
   }
@@ -380,6 +389,7 @@ export function createCatalogView(host, props) {
       imp.busy = false;
     }
     finishImport(run);
+    return run.res;
   }
 
   async function sendOne(run, i, f, overwrite) {
@@ -475,9 +485,11 @@ export function createCatalogView(host, props) {
     return query.empty || query.match((k) => CATALOG_SEARCH.products.get(r, k));
   };
 
+  const listed = () => (updates ? [...C.rows, ...updates.extraRows()].filter(updates.passes) : C.rows);
+
   function buildTree() {
     const keep = C.node === 'all' ? '' : C.node.slice('all/'.length);
-    const rows = C.rows.filter((row) => matches(row) || (keep && pathUnder(row.path, keep)));
+    const rows = listed().filter((row) => matches(row) || (keep && pathUnder(row.path, keep)));
     const extra = (props.extra?.()?.paths ?? []).filter((p) => queryOf('products').empty || (keep && pathUnder(p, keep)));
     return { key: 'all', title: t('Hersteller'), ...buildCatalogTree(rows.map((row) => row.path), undefined, extra) };
   }
@@ -595,6 +607,8 @@ export function createCatalogView(host, props) {
           el('span', 'cat-tree-chevron mdi ' + (kids.length ? (isOpen ? 'mdi-chevron-down' : 'mdi-chevron-right') : '')),
           treeIcon(n.title, depth, makerIds),
           el('span', 'cat-tree-label', { text: singleLine(n.title) }));
+        const open = depth === 0 ? tv.badge?.(n.title) : 0;
+        if (open) row.append(el('span', 'cat-tree-badge', { text: String(open), title: t('{n} zum Laden', { n: open }) }));
         reg(row, n.key, depth + 1, { kids: kids.length > 0, open: isOpen, parent });
         row.querySelector('.cat-tree-chevron').addEventListener('click', (e) => {
           e.stopPropagation();
@@ -620,7 +634,7 @@ export function createCatalogView(host, props) {
   const globalMakerIds = () => new Map([...(props.extra?.()?.makerIds ?? []), ...C.rows.map((r) => [r.manufacturer, makerIconId(r.p.manufacturerId)])]);
   const gTree = createTreeView(treeEl, {
     build: buildTree, node: () => C.node, setNode: (k) => { C.node = k; }, expanded: C.expanded, signal: ac.signal,
-    makerIds: () => globalMakerIds(),
+    makerIds: () => globalMakerIds(), badge: (maker) => updates?.badge(maker) ?? 0,
     onPick: () => { renderList(); props.onNode?.(); },
   });
   const renderTree = () => gTree.render();
@@ -628,12 +642,13 @@ export function createCatalogView(host, props) {
   function visibleRows() {
     const prefix = C.node === 'all' ? null : C.node.slice('all/'.length);
     const k = C.sort.key === 'version' ? 'versionNum' : C.sort.key;
-    return C.rows.filter((r) => {
+    const own = updates && (k === 'inProject' || k === 'online');
+    return listed().filter((r) => {
       if (prefix && !pathUnder(r.path, prefix)) return false;
       return matches(r);
     }).sort((a, b) => {
-      const va = a[k] ?? '';
-      const vb = b[k] ?? '';
+      const va = (own ? updates.sortValue(a, k) : a[k]) ?? '';
+      const vb = (own ? updates.sortValue(b, k) : b[k]) ?? '';
       const c = typeof va === 'number' ? va - vb : NATURAL.compare(String(va), String(vb));
       return (c || GERMAN.compare(a.name, b.name)) * C.sort.dir;
     });
@@ -655,15 +670,21 @@ export function createCatalogView(host, props) {
     const rows = visibleRows();
     const list = q('#catalog-list');
     const filtered = !queryOf('products').empty;
-    q('#catalog-count').textContent = C.rows.length ? t('{n} von {gesamt} Produkten', { n: rows.length, gesamt: C.rows.length }) : '';
-    q('#catalog-empty').hidden = C.rows.length > 0 || firstLoading || (loadFailed && !everLoaded);
+    const shown = rows.filter((r) => !r.missing).length;
+    q('#catalog-count').textContent = !C.rows.length ? '' : shown === C.rows.length ? tn(shown, '1 Produkt im Katalog', '{n} Produkte im Katalog')
+      : t('{n} von {gesamt} Produkten im Katalog angezeigt', { n: shown, gesamt: C.rows.length });
+    updates?.draw();
+    const none = !C.rows.length && !updates?.extraRows().length;
+    q('#catalog-empty').hidden = !none || firstLoading || (loadFailed && !everLoaded);
     loadState.sync({ loading: firstLoading && !C.rows.length });
-    list.hidden = !C.rows.length;
-    if (!C.rows.length) { columns?.destroy(); columns = null; listSig = null; list.replaceChildren(); updateButtons(); props.onSelect?.(); return; }
+    list.hidden = none;
+    if (none) { columns?.destroy(); columns = null; listSig = null; list.replaceChildren(); updateButtons(); props.onSelect?.(); return; }
 
-    const st = columnState('openknx.cols.catalog', COLUMNS);
+    const has = updates?.columns() ?? {};
+    const avail = COLUMNS.filter((c) => (c.key !== 'inProject' && c.key !== 'online') || has[c.key]);
+    const st = columnState('openknx.cols.catalog', avail);
     const sig = JSON.stringify([rowsGen, C.node, C.filter, C.sort, [...C.collapsedGroups].sort(), st.order, [...st.hidden], st.widths,
-      locale(), !!props.draggable, C.rows.filter(lockOf).map((r) => r.key)]);
+      locale(), !!props.draggable, updates?.signature(), has, C.rows.filter(lockOf).map((r) => r.key)]);
     if (sig === listSig && list.firstElementChild?.classList.contains('cat-table')) {
       sel.sync();
       updateButtons();
@@ -674,7 +695,7 @@ export function createCatalogView(host, props) {
     columns = null;
     listSig = null;
     const table = el('table', 'cat-table' + (filtered ? ' is-filtered' : ''));
-    const allCols = COLUMNS.map((c) => ({ ...c, title: t(c.title) }));
+    const allCols = avail.map((c) => ({ ...c, title: t(c.title) }));
     const byKey = new Map(allCols.map((c) => [c.key, c]));
     const cols = [...allCols.filter((c) => c.pinned), ...st.order.filter((k) => !st.hidden.has(k)).map((k) => byKey.get(k))];
     const { columns: wired } = buildTableHead(table, {
@@ -700,7 +721,8 @@ export function createCatalogView(host, props) {
     const tb = el('tbody');
     for (const [name, list] of [...groups].sort((a, b) => compareMakers(a[0], b[0]))) {
       const collapsed = C.collapsedGroups.has(name);
-      const g = el('tr', 'group-row', {}, el('td', '', { colspan: cols.length + 2 },
+      const all = updates?.box(list, t('Alle von {hersteller}', { hersteller: name }));
+      const g = el('tr', 'group-row', {}, ...(all ? [el('td', 'icon-col', {}, all)] : []), el('td', '', { colspan: cols.length + (all ? 1 : 2) },
         el('span', `group-toggle mdi ${collapsed ? 'mdi-chevron-down-circle-outline' : 'mdi-chevron-up-circle-outline'}`),
         el('span', 'group-title', { text: singleLine(name) }),
         el('span', 'group-count', { text: `(${list.length})` })));
@@ -717,16 +739,18 @@ export function createCatalogView(host, props) {
       tb.append(g);
       if (collapsed) continue;
       list.forEach((r, i) => {
+        if (r.missing) { tb.append(missingRow(r, i, cols)); return; }
         const lock = lockOf(r);
         const tr = el('tr', 'data-row' + (i % 2 ? ' odd' : '') + (sel.has(r.key) ? ' selected' : '') + (lock ? ' is-locked' : ''), { 'data-key': r.key, tabindex: '0', ...(lock && { title: lock.title }) },
-          el('td', 'icon-col', {}, el('span', `pkg-icon mdi mdi-package-variant-closed${r.app ? '' : ' is-off'}`)));
+          el('td', 'icon-col', {}, updates?.box([r], r.name) ?? el('span', `pkg-icon mdi mdi-package-variant-closed${r.app ? '' : ' is-off'}`)));
         for (const c of cols) {
           if (c.key === 'secure') {
             tr.append(el('td', 'secure-col', { title: r.secure ? 'KNX Secure' : t('kein KNX Secure') },
               el('span', `secure-icon mdi mdi-shield-lock${r.secure ? '' : ' is-off'}`)));
             continue;
           }
-          const v = c.key === 'added' ? new Date(r.added).toLocaleDateString(locale()) : r[c.key];
+          if (c.key === 'online') { tr.append(updates.stateCell(r)); continue; }
+          const v = c.key === 'inProject' ? updates.addressText(r) || '–' : c.key === 'added' ? new Date(r.added).toLocaleDateString(locale()) : r[c.key];
           const tip = c.key === 'schema' ? schemaTip(r) : keepSpaces(v);
           tr.append(el('td', '', { title: lock ? `${tip}\n${lock.title}` : tip }, CATALOG_SEARCH.products.columns[c.key] ? highlight(v, 'products', c.key) : document.createTextNode(singleLine(v))));
         }
@@ -751,6 +775,20 @@ export function createCatalogView(host, props) {
     sel.sync();
     updateButtons();
     props.onSelect?.();
+  }
+
+  // Gerät des Projekts, dessen Produkt im Katalog fehlt: nur zum Nachladen da, nicht zum Markieren, Öffnen oder Ziehen.
+  function missingRow(r, i, cols) {
+    const tr = el('tr', `data-row is-missing${i % 2 ? ' odd' : ''}`, {}, el('td', 'icon-col', {}, updates.box([r], r.name) ?? el('span', 'pkg-icon mdi mdi-package-variant is-off')));
+    for (const c of cols) {
+      if (c.key === 'secure') { tr.append(el('td', 'secure-col', {}, el('span', `secure-icon mdi mdi-shield-lock${r.secure ? '' : ' is-off'}`))); continue; }
+      if (c.key === 'online') { tr.append(updates.stateCell(r)); continue; }
+      const v = c.key === 'inProject' ? updates.addressText(r) : r[c.key];
+      tr.append(el('td', '', { title: keepSpaces(v) }, CATALOG_SEARCH.products.columns[c.key] ? highlight(v, 'products', c.key) : document.createTextNode(singleLine(v))));
+    }
+    tr.append(el('td', 'fill'));
+    tr.addEventListener('click', () => updates.toggle(r));
+    return tr;
   }
 
   function openMenu(r, e) {
@@ -827,7 +865,7 @@ export function createCatalogView(host, props) {
   }
 
   return {
-    load, render, importFiles, productEntry, stats, details, selection, nodePath,
+    load, render, syncProject: () => { if (updates?.projectChanged()) render(); }, importFiles, productEntry, stats, details, selection, nodePath,
     createProjectTree(host, o) {
       let node = 'all';
       const expanded = new Set();
@@ -860,6 +898,7 @@ export function createCatalogView(host, props) {
     update(next = {}) { props = { ...props, ...next }; },
     destroy() {
       toolFit?.destroy();
+      updates?.destroy();
       menu.destroy();
       online?.destroy();
       sel.destroy();

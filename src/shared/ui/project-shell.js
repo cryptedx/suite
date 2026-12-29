@@ -1,5 +1,7 @@
 import { openParamPageByNames, openParamPageOfGroup, openDeviceTabIn } from './param-page-open.js';
 import { deviceLabel } from '../core/device-label.js';
+import { catalogDevices } from '../core/catalog-updates.js';
+import { appName } from '../core/meta.js';
 import { ApiError } from '../platform/api-client.js';
 import { createLinkDrag } from './link-drag.js';
 import { lineOf, nextFreeAddress } from '../core/topology.js';
@@ -243,6 +245,13 @@ export function createProjectShell(ctx) {
       if (!d || ctx.view === 'projects' || P.winHost?.hidden) return null;
       const rows = sh.entryRows(d);
       return { paths: rows.flatMap((r) => r.paths), makerIds: new Map(rows.flatMap((r) => r.paths.map((path) => [path[0], r.makerId]))) };
+    },
+    // Geräte des offenen Projekts für den Abgleich im Katalog
+    catalogProject: () => {
+      const d = P.data.get(P.active);
+      if (!d?.project || !P.open.some((o) => o.id === d.id)) return null;
+      const entries = new Map((d.catalog ?? []).map((e) => [e.id, e]));
+      return { id: d.id, name: d.project.name, devices: catalogDevices(d.project.devices, entries, (a) => appName(a, ctx.config?.lang?.())) };
     },
     addProjectDevices: (id, opts) => addDevices(P.data.get(id), opts),
     ...(RO && { openProjectFiles, openProjectDeviceAt, openProjectPicker: () => pickInput.click(), pageLinkFor, extensionLinkFor }),
