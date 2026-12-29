@@ -107,3 +107,4 @@
 .topology-menu-arrow { margin-right: -16px; font-size: var(--size-icon); }
 .topology-menu-badge { margin-right: -16px; font-size: var(--size-icon); color: var(--color-text-muted); }
 .topology-menu-item.is-open { background: var(--color-surface-hover); }
+.topology-menu.is-keyed > .topology-menu-item:hover:not(.is-active, .is-open, .is-pressed) { background: transparent; }

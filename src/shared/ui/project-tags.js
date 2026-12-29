@@ -126,6 +126,7 @@ export function createTagField(host, props = {}) {
     const draft = text.value;
     text.value = '';
     active = -1;
+    before = null;
     if (!p.tags.some((x) => sameTag(x, tag))) commit([...p.tags, tag], { focus: 'text', draft, added: true }); else renderSuggest();
     updateAdd();
     text.focus();
@@ -154,6 +155,14 @@ export function createTagField(host, props = {}) {
     }
     text.setAttribute('aria-expanded', String(on));
   }
+  let before = null; // what typing or the arrow keys had chosen, while the pointer leads: Enter must not take a tag the pointer only passed
+  const pointerGone = () => { if (!before) return false; ({ active, auto } = before); before = null; return true; };
+  function pointAt(i, e) {
+    if (i === active || (e.movementX === 0 && e.movementY === 0)) return; // Chromium also reports it for a new row under a resting pointer
+    before ??= { active, auto };
+    active = i;
+    [...suggest.children].slice(0, list.length).forEach((row, j) => { row.classList.toggle('is-active', j === i); row.setAttribute('aria-selected', String(j === i)); });
+  }
   function renderSuggest() {
     if (!suggest) return;
     suggest.replaceChildren();
@@ -169,11 +178,13 @@ export function createTagField(host, props = {}) {
       list.forEach((x, i) => {
         const item = el('div', `tag-suggest-item${i === active ? ' is-active' : ''}`, { role: 'option', 'aria-selected': String(i === active), title: x.color }, dotOf(x.color, 'tag-dot'), el('span', '', { text: x.text }));
         item.addEventListener('mousedown', (e) => { e.preventDefault(); addTag(x.text, x.color); });
+        item.addEventListener('pointermove', (e) => pointAt(i, e));
         suggest.append(item);
       });
       if (q && !list.some((x) => x.text.toLowerCase() === q)) {
         const fresh = el('div', 'tag-suggest-item is-new', { role: 'option', text: t('„{text}“ neu anlegen – Farbe rechts wählen', { text: text.value.trim() }) });
         fresh.addEventListener('mousedown', (e) => { e.preventDefault(); picker.open(); });
+        fresh.addEventListener('pointermove', (e) => pointAt(-1, e));
         suggest.append(fresh);
       }
     }
@@ -184,17 +195,19 @@ export function createTagField(host, props = {}) {
     text = el('input', 'project-input tag-text', { id: inputId, type: 'text', maxlength: String(TAG_TEXT_MAX), placeholder: t('Tag suchen oder neu'), role: 'combobox',
       'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': `${uid}-list`, ...NO_AUTOFILL });
     suggest = el('div', 'tag-suggest', { id: `${uid}-list`, role: 'listbox' });
+    suggest.addEventListener('pointerleave', () => { if (pointerGone()) renderSuggest(); });
     picker = createColorPicker(null, { value: p.restore?.color || TAG_DEFAULT_COLOR, presets: 'tags', recent, ariaLabel: t('Farbe des Tags'), title: t('Farbe des Tags wählen') });
     add = el('button', 'project-action tag-add', { type: 'button', text: '+', title: t('Hinzufügen'), 'aria-label': t('Hinzufügen') });
     element.append(el('div', 'tag-add-row', {}, el('div', 'tag-text-box', {}, text), picker.element, add));
-    text.addEventListener('input', () => { active = -1; auto = true; renderSuggest(); updateAdd(); });
+    text.addEventListener('input', () => { active = -1; before = null; auto = true; renderSuggest(); updateAdd(); });
     text.addEventListener('focus', renderSuggest);
     text.addEventListener('blur', () => setTimeout(() => { if (alive) renderSuggest(); }, 0));
     text.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') before = null;
       if (e.key === 'ArrowDown') { auto = false; active = Math.min(active + 1, list.length - 1); renderSuggest(); e.preventDefault(); }
       else if (e.key === 'ArrowUp') { auto = false; active = Math.max(active - 1, -1); renderSuggest(); e.preventDefault(); }
       else if (e.key === 'Enter') { e.preventDefault(); if (list[active]) addTag(list[active].text, list[active].color); else addTag(text.value, picker.value); }
-      else if (e.key === 'Escape' && suggest.isConnected) { e.stopPropagation(); showSuggest(false); }
+      else if (e.key === 'Escape' && suggest.isConnected) { e.stopPropagation(); pointerGone(); showSuggest(false); }
     });
     add.addEventListener('click', () => addTag(text.value, picker.value));
     updateAdd();

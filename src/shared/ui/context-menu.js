@@ -77,11 +77,11 @@ export function createContextMenu({ classes = CLASSES, subOffset = 3 } = {}) {
       m.style.left = `${Math.round(Math.max(0, Math.min(left, innerWidth - r.width - 2)))}px`;
       m.style.top = `${Math.round(Math.max(0, Math.min(py, innerHeight - r.height - 2)))}px`;
     };
-    const closeSub = (depth) => { while (levels.length > depth + 1) { const lv = levels.pop(); if (held && lv.element.contains(held.row)) done(); lv.element.remove(); } };
-    const mark = (lv, i) => { lv.active = i; for (const x of lv.rows) x.row.classList.toggle('is-active', x === lv.enabled[i]); };
+    const closeSub = (depth) => { while (levels.length > depth + 1) { const lv = levels.pop(); if (held && lv.element.contains(held.row)) done(); lv.element.remove(); lv.parentRow?.classList.remove('is-open'); } };
+    const mark = (lv, i) => { lv.active = i; lv.element.classList.toggle('is-keyed', i >= 0); for (const x of lv.rows) x.row.classList.toggle('is-active', x === lv.enabled[i]); };
     function openSub(depth, entry, focus) {
       closeSub(depth);
-      if (entry.it.disabled) return;
+      if (closed || entry.it.disabled) return;
       const rr = entry.row.getBoundingClientRect();
       const lv = build(entry.it.items, depth + 1);
       lv.parentRow = entry.row;
@@ -102,16 +102,18 @@ export function createContextMenu({ classes = CLASSES, subOffset = 3 } = {}) {
           ...(it.shortcut || it.gesture ? [operationCell(it, classes.key)] : []),
           ...(it.items ? [el('span', `${classes.arrow} mdi mdi-chevron-right`)] : it.badge ? [el('span', `topology-menu-badge mdi mdi-${it.badge}`)] : []));
         const entry = { row, it };
-        row.addEventListener('click', () => { if (it.hold) return; (it.items ? openSub(depth, entry, false) : pick(it)); });
+        row.addEventListener('click', () => { if (it.hold) return; mark(lv, -1); (it.items ? openSub(depth, entry, false) : pick(it)); });
         if (it.hold && !it.disabled) {
           const press = (viaRow) => { if (held) return; held = { it, row: viaRow }; viaRow?.classList.add('is-pressed'); try { it.onPress?.(); } catch { } };
           row.addEventListener('pointerdown', (e) => { if (e.button > 0) return; e.preventDefault(); press(row); });
           for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) row.addEventListener(ev, () => { if (held?.row === row) done(); });
         }
-        row.addEventListener('pointerenter', () => {
+        const hover = () => {
           if (!levels[depth] || levels[depth].element !== m) return;
           if (it.items) { if (levels[depth + 1]?.parentRow !== row) openSub(depth, entry, false); } else { closeSub(depth); for (const x of lv.rows) x.row.classList.remove('is-open'); }
-        });
+        };
+        row.addEventListener('pointerenter', hover);
+        row.addEventListener('pointermove', () => { if (lv.active >= 0) { mark(lv, -1); hover(); } });
         lv.rows.push(entry);
         if (!it.disabled) lv.enabled.push(entry);
         m.append(row);
@@ -140,8 +142,9 @@ export function createContextMenu({ classes = CLASSES, subOffset = 3 } = {}) {
         mark(lv, lv.active < 0 ? (e.key === 'ArrowDown' ? 0 : n - 1) : (lv.active + (e.key === 'ArrowDown' ? 1 : n - 1)) % n);
       } else if (e.key === 'ArrowRight' && cur?.it.items) { stop(); openSub(depth, cur, true); }
       else if (e.key === 'ArrowLeft' && depth > 0) { stop(); lv.parentRow?.classList.remove('is-open'); closeSub(depth - 1); }
-      else if ((e.key === 'Enter' || e.key === ' ') && cur) {
+      else if (e.key === 'Enter' || e.key === ' ') {
         stop();
+        if (!cur) return;
         if (cur.it.hold && !cur.it.disabled) { if (!e.repeat && !held) { held = { it: cur.it, row: cur.row, key: true }; cur.row.classList.add('is-pressed'); try { cur.it.onPress?.(); } catch { } } }
         else if (cur.it.items) openSub(depth, cur, true); else pick(cur.it);
       }
