@@ -92,7 +92,7 @@ export async function buildProgramTargets({ projects, project, devices, kind, mo
     try { const ctx = rfContextOf({ address: x.address, device: x.device, mask: null, ...route, requireDoa: false }); if (ctx.rf && !ctx.self) { base.rfOnline = ctx; base.local = local; const c = withCouplerSecure(ctx); if (c.couplerSecure) base.rfCouplerSecure = c.couplerSecure; } } catch { }
   };
   for (const x of inputs) {
-    const base = { id: x.id, name: x.name, address: x.address, ia: x.address ? parseAddress(x.address) : null, mask: maskNumberOf(x.model?.mask ?? x.maskText), segmentCoupler: x.device?.segmentCoupler === true, ipEnabled: x.device?.ipEnabled === true, serial: null, oldIa: null, plan: null,
+    const base = { id: x.id, name: x.name, address: x.address, ia: x.address ? parseAddress(x.address) : null, mask: maskNumberOf(x.model?.mask ?? x.maskText), segmentCoupler: x.device?.segmentCoupler === true, ipEnabled: x.device?.ipEnabled === true, deviceSerial: x.serialNumber ?? null, serial: null, oldIa: null, plan: null,
       product: x.device?.productText ?? null, app: x.model ? { name: String(x.model.name ?? ''), version: etsVersion(x.model.version) } : null };
     const attachProxies = () => {
       if (typeof projects.blockingProxies !== 'function') return;

@@ -1057,6 +1057,11 @@ export async function runProcedure(steps, session, options = {}) {
   return result();
 }
 
+const noteTunnelMove = (c, e) => { if (isTunnelAddressStep(e.step)) c.tunnelIas = tunnelIasOf(e.step); };
+// An interface that has moved the tunnel in use ignores the restart, and a restart is not answered anyway: Ask something first.
+// When security was switched on for the tunnels, silence is normal here (restartLostToSecuredTunnel).
+async function stillReached(c) { if (c.tunnelIas && !c.tunnelSecuring) await c.session.deviceDescriptor(); }
+
 function restartLostToSecuredTunnel(c, e, err) {
   if (!c.tunnelSecuring || c.restarted || err?.name === 'AbortError') return false;
   const lost = err instanceof ProgModeError ? ['noReply', 'closed', 'timeout'].includes(err.code) : ['closed', 'timeout', 'status'].includes(err?.code);
@@ -2254,7 +2259,6 @@ const HANDLERS = {
   },
   async WriteProp(c, e0) {
     if (e0.secureStep) return writeSecureTable(c, e0, fail);
-    if (isTunnelAddressStep(e0.step)) c.tunnelIas = tunnelIasOf(e0.step);
     const elem = e0.locate && !c.propTypes ? null : await runtimeElementSize(c, e0, true);
     const e = elem ? recomputeProperty(c, e0, elem) : runtimeProperty(c, e0);
     if (!e) { c.issues.push({ code: 'writePropNoImage', index: e0.index, object: objectKey(e0.step), pid: e0.step.PropId }); return; }
@@ -2262,7 +2266,7 @@ const HANDLERS = {
     let object;
     if (e.locate) {
       const loc = await locateTarget(c, e);
-      if (loc.ext) { await writePropExt(c, e, loc.ext); return; }
+      if (loc.ext) { noteTunnelMove(c, e0); await writePropExt(c, e, loc.ext); return; }
       object = loc.index;
     } else object = indexOf(c, e);
     const w = propertyWriteData(e.data, e.writeMask ?? null, elem);
@@ -2274,6 +2278,7 @@ const HANDLERS = {
     const perRequest = Math.max(1, Math.min(PROP_MAX_COUNT, Math.floor((usableApdu(c) - 5) / Math.max(1, each))));
     if (w.mode === 'rmw') data = mergeWithDevice(data, w.mask, await readForMerge((start, count) => c.session.readPropRange(s.PropId, object, start, count).then((r) => r?.data ?? null), start0, w.count, perRequest));
     c.wrote = true;
+    noteTunnelMove(c, e0);
     for (let from = 0; from < total; from += perRequest) {
       const n = Math.min(perRequest, total - from);
       const part = total > perRequest ? data.subarray(from * each, (from + n) * each) : data;
@@ -2371,6 +2376,7 @@ const HANDLERS = {
 
   async Restart(c, e) {
     c.wrote = true;
+    await stillReached(c);
     try {
       const r = await c.session.restart({ wait: true, next: deviceUsedAfter(c, e) ? 'device' : 'none' });
       if (r?.linkLost === true) { c.restarted = true; c.linkLost = true; c.lsmSeen.clear(); return; }
@@ -2384,6 +2390,7 @@ const HANDLERS = {
   },
   async MasterReset(c, e) {
     c.wrote = true;
+    await stillReached(c);
     let r;
     try { r = await c.session.masterReset(e.step.EraseCode, e.step.ChannelNumber ?? 0, { wait: true }); } catch (err) {
       if (restartLostToSecuredTunnel(c, e, err)) return;

@@ -127,7 +127,10 @@ async function finish(ctx, ia, { restart, onState, progModeOff = false, masterRe
         if (cur.on) await writeProgMode(session, access, false, cur);
       }
     }
-    if (ctx.beforeRestart) await ctx.beforeRestart(session, { ia, mask });
+    if (ctx.beforeRestart) {
+      const next = await ctx.beforeRestart(session, { ia, mask }); // a session of its own if the link had to be opened again
+      if (next) { await session.close().catch(() => {}); session = next; }
+    }
     if (restart && masterReset) {
       onState({ phase: 'restarting', ia });
       try {

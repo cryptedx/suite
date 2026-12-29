@@ -7,6 +7,7 @@ import { withSecureIa } from './ia-secure.js';
 import { runProcedure, LoadRunError, maskHasLongApdu, secureBcu1Mask, stepsUnsupported, maskAccepted } from '../../core/load-run.js';
 import { checkDeviceForPartial, runDeviceCompare } from '../../core/partial-check.js';
 import { readCurrentIp } from '../../core/ip-read.js';
+import { isTunnelAddressStep, tunnelIasOf } from '../../core/ip-router-steps.js';
 import { askUser as askUserNow, askView, answerPending } from './program-ask.js';
 import { createApduCache, effectiveApdu, normalizeApdu, etsInterfaceApdu, etsFallbackApdu, wayCap, ETS_MAX_COMMUNICATION_APDU, APDU_STD } from '../../../shared/core/apdu.js';
 import { discoverWayPath, learnCouplerApdu, readDeviceApdu } from '../../../shared/core/apdu-discover.js';
@@ -55,7 +56,10 @@ function errorOf(e) {
   const r = errorBase(e);
   return e?.addressSet === true ? { ...r, addressSet: true, ipConfig: true } : r;
 }
+// The interface may have given the tunnel in use another address, see ctx.reopenTunnel
+const tunnelMayHaveMoved = (e) => e instanceof LoadRunError && !!e.tunnelIas && !e.restarted && ['connectionClosed', 'noReply'].includes(e.code);
 function markIpFailure(e) {
+  if (e instanceof ProgModeError) e = Object.assign(new LoadRunError(e.code === 'closed' ? 'connectionClosed' : e.code, { detail: e.detail }), { cause: e });
   const err = e instanceof Error ? e : Object.assign(new Error(String(e?.message ?? e)), { code: e?.code });
   err.addressSet = true;
   return err;
@@ -340,7 +344,11 @@ export function createProgramService({ fixedOf = null, multicastOf = null, bus, 
           const { way, info } = await negotiate(spec, ctx, signal, meta);
           item.apdu = info;
           logApdu(ctx, spec, info, way);
-          opts.beforeRestart = async (session, { mask }) => {
+          const movesTo = spec.ipConfig.steps.filter(isTunnelAddressStep).flatMap(tunnelIasOf);
+          opts.beforeRestart = async (first, { mask }) => {
+            let session = first;
+            let reopened = false;
+            let asking = false;
             const bad = stepsUnsupported(spec.ipConfig.steps, mask, spec.ipConfig.expect);
             if (bad) { ipSkip('unsupported', bad); return; }
             collectIssues(ctx, spec.ipConfig.issues ?? []);
@@ -352,14 +360,31 @@ export function createProgramService({ fixedOf = null, multicastOf = null, bus, 
                 collectIssues(ctx, r.issues);
                 item.apdu = settleSilent(ctx, { ...item.apdu, device: r.apdu?.device ?? null, used: r.apdu?.used ?? null });
                 if (r.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+                // The restart after this is not answered: Make sure that the device still listens to this tunnel.
+                if (movesTo.length && !reopened) { asking = true; await session.deviceDescriptor(); asking = false; }
                 ctx.action?.device('ip-config', { device: spec.address ?? null, steps: r.steps, bytes: r.bytes, apdu: r.apdu?.used ?? '' });
                 ipConfigDone = true;
-                return;
+                return session === first ? null : session;
               } catch (e) {
-                if (e?.name === 'AbortError') throw e;
+                if (e?.name === 'AbortError') { if (session !== first) await session.close().catch(() => {}); throw e; }
                 collectIssues(ctx, e?.issues);
                 const used = session.maxApdu();
                 item.apdu = { ...item.apdu, used };
+                if (!reopened && (asking || tunnelMayHaveMoved(e)) && !signal?.aborted) {
+                  reopened = true;
+                  const asked = asking;
+                  asking = false;
+                  await session.close().catch(() => {});
+                  const fresh = await ctx.reopenTunnel(movesTo, e).catch(() => null);
+                  if (signal?.aborted) throw Object.assign(new Error('Abgebrochen'), { name: 'AbortError' });
+                  if (!fresh && (asked || e.tunnelRetried)) throw markIpFailure(e);
+                  if (fresh) {
+                    session = createDeviceSession({ link: fresh, ia, own: fresh.ia, timing: T.session ?? {}, maxApdu: APDU_STD, repeats: 3, signal });
+                    try { await session.open(); await session.deviceDescriptor(); } catch (e2) { await session.close().catch(() => {}); throw markIpFailure(e2); }
+                    continue;
+                  }
+                }
+                if (session !== first) { await session.close().catch(() => {}); throw markIpFailure(e); }
                 if (e instanceof LoadRunError && !fellBack && apduRetryReason(e, session) && e.stepIndex !== undefined && etsFallbackApdu(used) !== null && !signal?.aborted) {
                   fellBack = true;
                   offer = etsFallbackApdu(used);
@@ -385,7 +410,7 @@ export function createProgramService({ fixedOf = null, multicastOf = null, bus, 
             : meta.mode === 'overwrite' ? await overwriteIa({ ...opts, oldIa: spec.oldIa })
               : await programIaByButton({ ...opts, ...(spec.systemBroadcast?.systemBroadcast === true ? { serialInProgMode: { systemBroadcast: true } } : {}), ...(spec.couplerSnp === true ? { couplerSnp: { doa: spec.couplerDoa ?? null } } : {}), ...rfOf({ checkDoa: true }) });
         if (r.linkLost && r.via !== 'serial' && !(r.serial && serialUsable(r.serial))) ctx.action?.device('serial-skipped', { device: spec.address ?? null, reason: 'linkLost' });
-        const serial = r.via === 'serial' ? r.serial : (r.serial && serialUsable(r.serial) ? r.serial : null) ?? (r.linkLost ? null : await readSerial(link, ia, signal));
+        const serial = r.via === 'serial' ? r.serial : (r.serial && serialUsable(r.serial) ? r.serial : null) ?? (r.linkLost ? null : await readSerial(ctx.link, ia, signal));
         return { ...r, serial, configLoaded: !spec.ipConfig || ipConfigDone };
       }
       case 'unloadIa': {
@@ -699,16 +724,16 @@ export function createProgramService({ fixedOf = null, multicastOf = null, bus, 
             if (ranFull(e) && (e.wrote === true || e.unloaded === true)) toFullPlan();
             const used = session.maxApdu();
             item.apdu = { ...item.apdu, used };
-            if (e instanceof LoadRunError && e.tunnelIas && !reopened && !e.restarted && ['connectionClosed', 'noReply'].includes(e.code) && !signal?.aborted) {
+            if (!reopened && tunnelMayHaveMoved(e) && !signal?.aborted) {
               reopened = true;
               await session.close().catch(() => {});
-              const fresh = await ctx.reopenTunnel?.(e.tunnelIas).catch(() => null);
-              if (signal?.aborted) throw Object.assign(new Error('Abgebrochen'), { name: 'AbortError' });
+              const fresh = await ctx.reopenTunnel(e.tunnelIas, e).catch(() => null);
+              if (signal?.aborted) return { aborted: true, ok: false, ...(touched && { unloaded: true }), ...(wrote && { wrote: true }) };
               link = ctx.link;
               if (fresh) { item.step = null; continue; }
             }
             const afterRestart = e instanceof LoadRunError && (e.restarted === true || APDU_NO_RETRY_OPS.has(e.op));
-            if (e instanceof LoadRunError && !fellBack && !afterRestart && apduRetryReason(e, session) && e.stepIndex !== undefined && etsFallbackApdu(used, { secure: !!secure }) !== null && !signal?.aborted) {
+            if (e instanceof LoadRunError && !fellBack && !afterRestart && !e.tunnelRetried && apduRetryReason(e, session) && e.stepIndex !== undefined && etsFallbackApdu(used, { secure: !!secure }) !== null && !signal?.aborted) {
               fellBack = true;
               offer = etsFallbackApdu(used, { secure: !!secure });
               item.apdu = { ...item.apdu, adapted: true, from: used };
@@ -815,13 +840,24 @@ export function createProgramService({ fixedOf = null, multicastOf = null, bus, 
           return ctx.link;
         };
         // The interface may have moved the tunnel in use to one of these addresses: only a new tunnel learns its address.
-        // A tunnel on a factory address (15.15.x) always qualifies: On a first load interfaceIa can still be the factory one.
-        ctx.reopenTunnel = async (ias) => {
-          const { ia, routing, dropTunnel } = ctx.link;
-          if (routing || typeof dropTunnel !== 'function' || !Number.isInteger(ia) || ias.includes(ia)) return null;
-          if (!mayBeInterface(current?.ia) && ia >> 8 !== 0xff) return null;
+        // That holds even if the old address is among them: another tunnel may have it now.
+        // Is it the device being loaded? Its address or serial number says so. Two different serial numbers rule out a guess, and
+        // otherwise a tunnel on a factory address (15.15.x) qualifies: On a first load interfaceIa can still be the factory one.
+        const isOwnInterface = ({ ia, interfaceIa, endpoint }) => {
+          if (Number.isInteger(interfaceIa) && [current?.ia, current?.oldIa].includes(interfaceIa)) return true;
+          const known = endpoint?.serial;
+          const wanted = current?.deviceSerial;
+          if (serialUsable(known) && serialUsable(wanted)) return serialHex(known) === serialHex(wanted);
+          return !Number.isInteger(interfaceIa) || ia >> 8 === 0xff;
+        };
+        ctx.reopenTunnel = async (ias, why) => {
+          const { ia, routing, dropTunnel, endpoint } = ctx.link;
+          if (routing || endpoint?.cloud || typeof dropTunnel !== 'function' || !Number.isInteger(ia)) return null;
+          if (!isOwnInterface(ctx.link)) return null;
           if (guard.failure() || guard.signal.aborted) return null;
+          action?.note('connection-ended', { device: current?.address ?? null, code: why.code, index: why.stepIndex, op: why.op });
           action?.device('tunnel-address-changed', { device: current?.address, ia: iaText(ia) });
+          why.tunnelRetried = true; // the old link is gone, so nothing else may be tried on it
           guard.expectLoss();
           lostLinks.set(linkKey(b), { at: now() });
           dropTunnel();
