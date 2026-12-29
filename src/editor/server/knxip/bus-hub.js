@@ -13,11 +13,11 @@ import { createRoutingLink } from './bus-routing.js';
 import { createTunnelProbe } from './tunnel-probe.js';
 import { connectionText, closeReason, lostReason, failReason, targetText, openedDetail } from './connection-log.js';
 
-const CONN_ALWAYS = new Set(['connect-refused']);
+const CONN_ALWAYS = new Set(['connect-refused', 'unencrypted']);
 export const BUS_TIMING = { checkMs: 3000, missingMs: 8000, probeMs: 1000, connectMs: 3000, lateConnectMs: 10000, disconnectMs: 1000, settleMs: 200, ...TUNNEL_TIMING,
   routingGapMs: 20, routingListenMs: 1500, routingProbeMs: 700, routingSyncMs: 3000, secure: IP_SECURE_TIMING };
 
-export function createBusHub({ timing = {}, createSocket = (o) => dgram.createSocket(o), openTcp = undefined, openMgmt = null, secureAccess = null, cloudConnect = null, openUsb = null, usbMakerName = null, routingSeen = createRoutingSeen(), routingKey = null, routingConfirmed = null, telegramLog = null, log = null } = {}) {
+export function createBusHub({ timing = {}, createSocket = (o) => dgram.createSocket(o), openTcp = undefined, openMgmt = null, secureAccess = null, cloudConnect = null, openUsb = null, usbMakerName = null, routingSeen = createRoutingSeen(), routingKey = null, routingConfirmed = null, telegramLog = null, log = null, tunnelOf = () => null } = {}) {
   const T = { ...BUS_TIMING, ...timing };
   const entries = new Map();
   const closing = new Set();
@@ -134,7 +134,7 @@ export function createBusHub({ timing = {}, createSocket = (o) => dgram.createSo
 
   const secretOf = (tg) => (tg.kind === 'routing' && typeof routingKey === 'function' ? routingKey(tg) ?? null : null);
   const idOf = (tg, busmon, k) => {
-    if (tg.kind !== 'routing') return `${busmon ? 'busmon' : 'link'}|${tg.key}${tg.cloud ? `|${tg.project ?? ''}` : ''}`;
+    if (tg.kind !== 'routing') return `${busmon ? 'busmon' : 'link'}|${tg.key}${tg.cloud ? `|${tg.project ?? ''}` : ''}${tg.tunnelUser ? `|user${tg.tunnelUser}` : ''}`;
     return `routing|${tg.key}|${tg.group ?? ''}|${k ? keyIdOf(k) : ''}`;
   };
   function handle(e, sub) {
@@ -163,7 +163,9 @@ export function createBusHub({ timing = {}, createSocket = (o) => dgram.createSo
       },
     };
   }
-  function attach(tg, sub) {
+  function attach(given, sub) {
+    const tunnelUser = given.kind === 'tunnel' && !given.cloud ? tunnelOf(given.key) : null;
+    const tg = tunnelUser ? { ...given, tunnelUser } : given;
     const busmon = !!sub.busmon;
     const secret = secretOf(tg);
     const id = idOf(tg, busmon, secret);
@@ -210,6 +212,7 @@ export function createBusHub({ timing = {}, createSocket = (o) => dgram.createSo
 
   return {
     attach,
+    tunnelOf,
     async settled() { let waited = false; while (closing.size) { waited = true; await Promise.all([...closing].map((e) => e.promise)); } if (waited) await wait(T.settleMs); },
     releasing(key) { for (const e of closing) if (e.key === key) return true; return false; },
     tunnelSend: (c, cemi, logIt = false) => (c.kind === 'usb' ? usb : c.hubEntry?.busmon ? tunnelBusmon : tunnelLink).send(c, cemi, logIt),
@@ -220,6 +223,7 @@ export function createBusHub({ timing = {}, createSocket = (o) => dgram.createSo
     entries: () => [...entries.values()].map((e) => ({ id: e.id, key: e.key, kind: e.kind, busmon: e.busmon, state: e.state, subs: e.subs.size, ready: !!e.conn?.ready })),
     connectionsOf: (key) => connectionsOf(key),
     probe: (tg) => tunnelProbe({ ip: tg?.ip, port: tg?.port, protocol: tg?.protocol ?? null }),
+    dropTunnel: (c) => lose(c, 'closed', 'neue Tunneladresse'),
     holds(key) { for (const e of entries.values()) if (e.key === key && e.kind !== 'routing' && (e.state === 'open' || e.state === 'opening')) return true; return false; },
     T,
   };

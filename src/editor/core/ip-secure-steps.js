@@ -41,6 +41,10 @@ export function ipSecureLayout({ managementPassword = '', tunnels = [] } = {}) {
   return { users, tunnelUsers, slotUsers };
 }
 
+export const tunnelMark = (description) => /\[tunnel ab 0\]/i.test(description ?? '');
+// Trial, off by default: these interfaces hand every user the next tunnel, as if the index counted from 0.
+export const tunnelTableFrom0 = (device) => /^SCN-IP[01]00\.03\b/i.test(device?.product?.orderNumber ?? '') && tunnelMark(device?.description);
+
 export const tunnelUserId = (input, index) => ipSecureLayout(input).slotUsers[index] ?? null;
 
 const DATA_VOID = 0xc0042b25;

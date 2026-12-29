@@ -9,7 +9,7 @@ const iconClass = (icon, state) => `shell-tab-icon mdi mdi-${STATE_ICONS[state] 
 const subSpan = (text) => el('span', 'shell-tab-sub', { text: singleLine(text) });
 const stateOf = (symbol) => (symbol.classList.contains('is-busy') ? 'busy' : symbol.classList.contains('is-error') ? 'error' : null);
 
-export function createShellTab({ key, icon, sub, title, tip, active = false, cls = '', onClick, onClose, onMiddle, drag, onMenu, suffix, tooltip, state = null }) {
+export function createShellTab({ key, icon, sub, title, tip, active = false, cls = '', onClick, onClose, onMiddle, drag, onMenu, suffix, tooltip, state = null, dot = null }) {
   const text = singleLine(title);
   const extra = (Array.isArray(cls) ? cls : String(cls).split(/\s+/)).filter(Boolean);
   const attrs = { role: 'tab', 'aria-selected': String(!!active), ...(!tooltip && { title: keepSpaces(tip ?? title) }) };
@@ -17,6 +17,7 @@ export function createShellTab({ key, icon, sub, title, tip, active = false, cls
   const b = el('div', ['shell-tab', ...(active ? ['active'] : []), ...extra].join(' '), attrs,
     el('span', iconClass(icon, state)),
     el('span', 'shell-tab-text', { 'data-title': text }, el('span', 'shell-tab-title', { text }), ...(sub ? [subSpan(sub)] : [])));
+  if (dot) b.append(dot);
   if (sub) b.classList.add('has-sub');
   if (state) b.dataset.icon = icon;
   const move = drag === undefined ? (onClose && key != null ? { group: 'tab', id: String(key) } : null) : drag;

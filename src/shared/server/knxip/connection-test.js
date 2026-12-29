@@ -9,6 +9,7 @@ import { openSecureSocket } from '../knx-secure/ip-secure-tunnel.js';
 import { TCP_ROUTE_BACK_HPAI } from '../knx-secure/ip-secure-wire.js';
 import { isNoMoreConnections } from '../../core/bus-status-text.js';
 import { busyInfo } from '../knx-secure/secure-attempts.js';
+import { validTunnelUser } from './connections.js';
 import { occupancyOf } from './tunnel-occupancy.js';
 
 export const SECURE_TUNNEL_USER = 2;
@@ -111,9 +112,11 @@ export function createConnectionTester({ createUdp = () => dgram.createSocket({ 
     const info = await describe({ ip, port });
     const caps = info?.caps ? { ...info.caps, source: info.source, tunnels: info.tunnels } : null;
     const secureKnown = info?.source === 'searchExtended';
-    const users = tunnelUsers(info?.tunnels);
+    const fixed = validTunnelUser(body.tunnel) ? body.tunnel : null;
+    const users = fixed ? [fixed] : tunnelUsers(info?.tunnels);
     const explicit = body.protocol === 'udp' || body.protocol === 'tcp' ? body.protocol : null;
-    if (explicit === 'udp' && !password && secureKnown && caps?.secure === true) return { ok: false, protocol: 'udp', ms: 0, code: 'secureNeedsTcp', capabilities: caps, attempts: [] };
+    if (explicit === 'udp' && (fixed || (!password && secureKnown && caps?.secure === true))) return { ok: false, protocol: 'udp', ms: 0, code: 'secureNeedsTcp', capabilities: caps, attempts: [] };
+    if (fixed && secureKnown && caps?.secure === false) return { ok: false, protocol: 'tcp', ms: 0, code: 'tunnelNotSecured', capabilities: caps, attempts: [] };
     const wanted = explicit ? [explicit] : caps && !caps.tcp ? ['udp'] : ['udp', 'tcp'];
     const attempts = [];
     const known = new Map();
@@ -130,7 +133,7 @@ export function createConnectionTester({ createUdp = () => dgram.createSocket({ 
       }
     };
     const busyAttempts = () => attempts.filter((a) => a.secure && isNoMoreConnections(a.code, a.detail));
-    const busyParams = () => { const list = busyAttempts(); return list.length ? { params: busyInfo(list.map((a) => ({ user: a.user, tunnels: known.get(a.user) })), info?.slots ?? null) } : null; };
+    const busyParams = () => { const list = busyAttempts(); return list.length ? { params: fixed ? { users: [fixed], fixedTunnel: true } : busyInfo(list.map((a) => ({ user: a.user, tunnels: known.get(a.user) })), info?.slots ?? null) } : null; };
     const answer = (source = null) => {
       const good = attempts.find((a) => a.ok);
       const shown = good ?? busyAttempts()[0] ?? attempts[0];
@@ -149,14 +152,15 @@ export function createConnectionTester({ createUdp = () => dgram.createSocket({ 
     if (password) {
       await runUsers({ password });
       const r = answer('dialog');
-      return !r.ok && r.code === 'secureLogin' ? { ...r, detail: 'allUsers' } : r;
+      return !r.ok && r.code === 'secureLogin' && !fixed ? { ...r, detail: 'allUsers' } : r;
     }
-    const secureFirst = caps?.secure === true && explicit !== 'udp';
+    const secureFirst = !!fixed || (caps?.secure === true && explicit !== 'udp');
     if (!secureFirst) for (const protocol of wanted) if (await run(protocol)) return answer();
     const tcpDropped = !secureKnown && attempts.some((a) => a.protocol === 'tcp' && !a.secure && !a.ok && (a.detail === 'closedByDevice' || a.detail === 'noAnswer'));
     if (secureFirst || tcpDropped || (accessCandidates && attempts.some((a) => a.code === 'status' && a.detail === 'E_CONNECTION_TYPE'))) {
       let list = [];
       try { list = (accessCandidates ? await accessCandidates(ip, port) : null) ?? []; } catch { list = []; }
+      if (fixed) list = list.filter((c) => c.user === fixed);
       for (const c of list) {
         const withUser = Number.isInteger(c.user) && c.user > 0;
         if (withUser && c.tunnels) known.set(c.user, c.tunnels);

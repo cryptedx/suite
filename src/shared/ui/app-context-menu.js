@@ -45,6 +45,7 @@ export function buttonText(btn) {
 
 export function targetText(target) {
   if (!target?.closest || target.closest(MENUS)) return '';
+  if (target.closest('.secret-btns') || target.closest('td')?.querySelector('.secret-text')) return ''; // dafür gibt es den Kopierknopf
   const d = target.closest('[data-copy]');
   if (d) return d.dataset.copy.trim();
   const sel = target.closest('.ui-sel');

@@ -1,4 +1,6 @@
-import { ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer } from 'electron';
+import { exposeTouchId } from './touch-id-bridge.mjs';
+import { forwardOpenSettings } from './settings-bridge.mjs';
 import { createViewMirror, THEME_KEY, THEME_CHANNELS } from './view-mirror.mjs';
 
 try {
@@ -11,3 +13,7 @@ try {
     every: (fn, ms) => setInterval(fn, ms),
   }).start();
 } catch { }
+
+try { exposeTouchId({ contextBridge, ipcRenderer }); } catch { }
+
+try { forwardOpenSettings({ ipcRenderer, win: window }); } catch { }

@@ -28,7 +28,7 @@ export function suiteRoot({ platform = 'linux', env = {}, repoRoot, mode = 'dev'
   }
   if (platform === 'darwin') {
     if (!home) throw new Error('suiteRoot: HOME fehlt');
-    return verbinden(home, 'Library', 'Application Support', 'OpenKNX', 'Suite');
+    return verbinden(home, 'Library', 'Application Support', 'OpenKNX', 'Suite Nightly');
   }
   const daten = env.XDG_DATA_HOME || (home ? verbinden(home, '.local', 'share') : '');
   if (!daten) throw new Error('suiteRoot: HOME fehlt');
@@ -78,6 +78,7 @@ export function dataLayout(root) {
       settingsBak: verbinden(editorDir, 'settings.bak.json'),
       secureAccess: verbinden(editorDir, 'secure-access.json'),
       interfaceApdu: verbinden(editorDir, 'interface-apdu.json'),
+      claudeAccess: verbinden(editorDir, 'claude-access.json'),
       work: verbinden(editorDir, 'work'),
       uploads: verbinden(editorDir, 'work', 'uploads'),
       exports: verbinden(editorDir, 'work', 'exports'),

@@ -13,6 +13,7 @@ import { createMasterSection } from './master-section.js';
 import { renderThirdPartySection } from './third-party-section.js';
 import { renderExtensionsSection } from './extensions-section.js';
 import { renderSearchFoldersSection } from './search-folders-section.js';
+import { renderClaudeSections } from './claude-section.js';
 import { createViewFrame } from './side-nav.js';
 import { uiSelect, labelSelect } from './ui-select.js';
 import { renderLogCard } from './log-card.js';
@@ -168,6 +169,8 @@ export function renderSettingsView(host, ctx) {
       ? { id: 'third-party', icon: 'handshake-outline', title: t('Drittanbieter'), build: () => [renderThirdPartySection(ctx, { sectionHead, saveSettings, loadSettings })] } : null,
     ctx.config?.features?.extensionSettings && ctx.config?.modules?.extensions
       ? { id: 'extensions', icon: 'puzzle-outline', title: t('Erweiterungen'), build: () => [renderExtensionsSection(ctx, { sectionHead, saveSettings, loadSettings })] } : null,
+    ctx.config?.features?.projects && ctx.config.api?.claudeAccess
+      ? { id: 'claude', icon: 'robot-outline', title: t('MCP-Server'), build: () => renderClaudeSections(ctx, { sectionHead }) } : null,
     ctx.config?.features?.diagnostics
       ? { id: 'diagnostics', icon: 'stethoscope', title: t('Diagnose'), build: () => [renderDiagnosticsSection(ctx), ...(ctx.config.api?.diagnostics?.telegramLog ? [renderTelegramLogSection(ctx)] : [])] } : null,
     ctx.config?.features?.projects && ctx.config.api?.backups

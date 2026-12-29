@@ -66,14 +66,17 @@ export function createTunnelLink({ busmon, T, createSocket, openTcp = openTcpSoc
   }
   async function openOne(tg, udpOnly = false) {
     if (busmon && tg.router) throw new BusError('busmonitorRouter');
-    if (udpOnly && (tg.secured || securedKeys.has(tg.key))) throw new BusError('secureNeedsTcp');
+    // Einen bestimmten Tunnel gibt es nur über seinen Benutzer, also nie ungesichert versuchen
+    const secured = tg.secured || !!tg.tunnelUser;
+    const noAccess = () => Object.assign(new BusError('secureNoAccess'), tg.tunnelUser && { params: { tunnelUser: tg.tunnelUser } });
+    if (udpOnly && (secured || securedKeys.has(tg.key))) throw new BusError('secureNeedsTcp');
     const signal = tg.signal ?? tg.uniqueSignal ?? null;
     const stopped = () => (signal?.aborted ? new BusError('closed') : null);
     const occupancy = busmon ? null : async () => (tg.occupancy !== undefined ? tg.occupancy : tunnelOccupancy({ ip: tg.ip, port: tg.port, protocol: tg.protocol === 'tcp' ? 'tcp' : null, createUdp: () => createSocket({ type: 'udp4' }), openTcp, timeoutMs: T.probeMs, signal }));
     const viaSecure = (access) => tryAccesses(access, (a) => openVia(tg, a), { stopped, occupancy }).catch((e) => { throw withOpen(e, tg, { state: 'secure' }); });
-    if (tg.secured) {
+    if (secured) {
       const access = (await secureAccess?.(tg)) ?? null;
-      if (!access) throw new BusError('secureNoAccess');
+      if (!access) throw noAccess();
       return viaSecure(access);
     }
     if (securedKeys.has(tg.key)) {
@@ -131,6 +134,7 @@ export function createTunnelLink({ busmon, T, createSocket, openTcp = openTcpSoc
     });
     socket.on('error', () => {});
     socket.on('message', (msg, rinfo) => onMessage(c, new Uint8Array(msg), rinfo));
+    if (access) socket.once('plain', () => logConn('unencrypted', c));
     if (tcp) socket.on('lost', (why) => { if (c.ready && !c.closing) { logConn('session-lost', c, { why }); drop(c, 'closed', 'session'); } });
     attach(c);
     const connectSentAt = Date.now();

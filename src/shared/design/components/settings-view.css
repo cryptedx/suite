@@ -124,3 +124,10 @@ button.about-link { margin: 0; padding: 0; border: 0; background: transparent; f
 .settings-field-inline { display: flex; align-items: center; gap: 8px; }
 .settings-field-inline > .settings-field { flex: 1; min-width: 0; }
 .settings-field-inline > .settings-reload { flex: none; margin: 0; }
+.settings-claude-projects { display: flex; flex-direction: column; gap: 8px; }
+.settings-claude-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 220px); align-items: center; gap: 6px 16px; }
+.settings-claude-extras { grid-column: 1 / -1; display: grid; gap: 6px; padding-left: 16px; }
+.settings-claude-extra > .settings-hint { margin: 0 0 0 24px; }
+.settings-claude-setup { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 16px; }
+.settings-claude-setup > .settings-hint, .settings-claude-setup > .settings-claude-code { grid-column: 1 / -1; margin: 0; }
+.settings-claude-code { padding: 8px; overflow-x: auto; border: 1px solid var(--color-border); font-size: 12px; user-select: text; }

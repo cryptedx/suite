@@ -235,7 +235,7 @@ export function imageBlocks(image) {
   return [...(image?.segments ?? []).map((s) => ({ id: s.id, bytes: fromHex(s.data) })), ...props].filter((b) => b.bytes);
 }
 
-function tableCounts(image) {
+export function tableCounts(image) {
   const t = image?.tables;
   if (image?.style !== 'mapped' || !t?.address?.hex || !t?.association?.hex) return {};
   return { address: decodeAddressTable(fromHex(t.address.hex), 'mapped').gas.length, association: decodeAssociationTable(fromHex(t.association.hex), 'mapped').length };

@@ -27,6 +27,8 @@ export function tunnelsOfAttrs(list) {
 export const tunnelIsHost = (slot) => slot?.host === true;
 export const realSlotCount = (tunnels) => (tunnels ?? []).filter((x) => !tunnelIsHost(x)).length;
 
+export const tunnelReserved = (name) => /\breserviert\b|\breserved\b|home[ _-]?assistant/i.test(String(name ?? ''));
+
 export const tunnelHasBus = (slot) => slot?.bus !== undefined;
 
 export function tunnelDefaultName(slot, index, tr = format) {

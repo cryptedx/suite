@@ -1,6 +1,6 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { createSecureAccessRam } from './secure-access-ram.js';
-import { accessChain, accessList } from '../knx-secure/secure-attempts.js';
+import { accessChain, accessList, withoutReserved } from '../knx-secure/secure-attempts.js';
 
 export function createSecureAccess({ keyring = null, ram = createSecureAccessRam(), log = (m) => console.warn(m), projectSource = null, legacySources = () => [] } = {}) {
   const slotOf = (tg) => `${tg?.key}|${tg?.purpose === 'management' ? 'management' : 'tunnel'}`;
@@ -70,18 +70,42 @@ export function createSecureAccess({ keyring = null, ram = createSecureAccessRam
           else if (!twin.tunnels?.length && a.tunnels?.length) twin.tunnels = a.tunnels;
         }
       }
-      const found = accessChain([...all.filter((a) => !a.demoted), fromRam(tg), ...all.filter((a) => a.demoted)]);
-      if (!found) ram.miss(tg);
-      else found.askMore = (info) => ram.more(tg, info);
+      const usable = withoutReserved(all);
+      const fixed = tg?.purpose === 'management' ? null : tg?.tunnelUser ?? null;
+      const found = accessChain([...usable.filter((a) => !a.demoted), fromRam(tg), ...usable.filter((a) => a.demoted)].filter((a) => a && (fixed === null || a.user === fixed)));
+      if (!found) {
+        // Fest gewählt, aber reserviert: melden statt nach dem Zugang fragen
+        if (fixed !== null && all.some((a) => a.user === fixed && !usable.includes(a))) ram.forget(tg); else ram.miss(tg);
+        return found;
+      }
+      if (fixed !== null) found.fixedTunnel = true;
+      found.askMore = (info) => ram.more(tg, info);
+      const reservedTunnels = all.filter((a) => !usable.includes(a)).flatMap((a) => a.tunnels ?? []);
+      if (reservedTunnels.length) found.reservedTunnels = reservedTunnels;
       return found;
     },
     async candidates(tg) {
       const want = { ...tg, purpose: 'tunnel' };
       const out = [];
       for (const [find, source] of [[tg?.serial ? fromProject : () => null, 'project'], [fromKeyring, 'keyring']]) {
-        for (const a of await listOf(find, want)) if (Number.isInteger(a.user) && a.password) out.push({ user: a.user, password: a.password, authCode: a.authCode ?? null, ...(a.tunnels?.length && { tunnels: a.tunnels }), source });
+        for (const a of await listOf(find, want)) if (Number.isInteger(a.user) && a.password) out.push({ user: a.user, password: a.password, authCode: a.authCode ?? null, ...(a.tunnels?.length && { tunnels: a.tunnels }), ...(a.reserved && { reserved: true }), source });
       }
-      return accessList(accessChain(out)).map(({ alternatives: _a, ...a }) => a);
+      return accessList(accessChain(withoutReserved(out))).map(({ alternatives: _a, ...a }) => a);
+    },
+    // Bekannte Tunnel ohne Zugangsdaten, für die feste Auswahl
+    async tunnels(tg) {
+      const want = { ...tg, purpose: 'tunnel' };
+      const all = [];
+      for (const { find } of stored) all.push(...(await listOf(find, want)).filter((a) => a.user >= 2));
+      const usable = withoutReserved(all);
+      const byUser = new Map();
+      for (const a of all) {
+        const e = byUser.get(a.user) ?? { user: a.user, seats: [], reserved: false };
+        if (!e.seats.length) e.seats = a.seats ?? [];
+        if (!usable.includes(a)) e.reserved = true;
+        byUser.set(a.user, e);
+      }
+      return [...byUser.values()];
     },
     ram,
     keyring,

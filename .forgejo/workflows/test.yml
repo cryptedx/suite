@@ -1,0 +1,29 @@
+# Tests auf dem Forgejo-Runner (Linux-Container). Der Tausch der App (nightly/tausch.mjs) läuft nur auf dem Mac und wird hier übersprungen,
+# ebenso Bau, Signatur und Probestart: Die prüft `nightly/nightly.mjs einspielen`.
+# Liegt .forgejo/workflows vor, beachtet Forgejo .github/workflows (Veröffentlichung von OpenKNX) nicht.
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: docker
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+
+      - name: Install
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Test
+        run: node --test 'tests/**/*.test.mjs'
+
+      # Bündelt alle Werkzeuge: fängt fehlende Dateien und kaputte Importe nach einem Merge von OpenKNX.
+      - name: Bündel
+        run: node scripts/shared/build.js suite

@@ -22,7 +22,7 @@ function counterMax(types, param, count) {
   return Math.max(0, Math.min(max, RECON_REPEAT_MAX - (count || 0)));
 }
 
-function imageParts(model, image) {
+export function imageParts(model, image) {
   const keyOf = image?.properties?.length ? propertyKeyMapper(model) : null;
   const blocks = imageBlocks(keyOf ? { ...image, properties: image.properties.map((p) => ({ ...p, key: keyOf(p.key) })) } : image);
   const read = new Map();

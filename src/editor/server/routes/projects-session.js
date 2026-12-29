@@ -5,9 +5,17 @@ import { StoreError } from '../store/projects.js';
 
 export function sessionRoutes({ app, json, P, projects, historyBusy }) {
   const keyOf = (win) => crypto.createHash('sha256').update(String(win)).digest('hex').slice(0, 16);
+  // Gilt das Projekt damit (wieder) als geöffnet, holt der MCP-Tab den Stand neu
+  const notifyIfReopened = (prj, enter) => {
+    const mcp = app.locals.mcpWindow;
+    const wasOpen = !mcp || mcp.isOpen(prj);
+    const r = enter();
+    if (!wasOpen) mcp.changed();
+    return r;
+  };
   app.post(`${P}/:prj/edit-session`, json, handle((req, res) => {
     const prj = req.params.prj;
-    const r = projects.acquireEdit(prj, windowOf(req), { takeover: req.body?.takeover === true, page: pageOf(req) });
+    const r = notifyIfReopened(prj, () => projects.acquireEdit(prj, windowOf(req), { takeover: req.body?.takeover === true, page: pageOf(req) }));
     if (r.takenFrom) {
       app.locals.events?.send('editLock', { prj, reason: 'takenOver', from: keyOf(r.takenFrom) });
       app.locals.programQueue?.takeover(prj);
@@ -15,7 +23,7 @@ export function sessionRoutes({ app, json, P, projects, historyBusy }) {
     res.set('Cache-Control', 'no-store').json({ holder: true, since: r.since, boot: app.locals.boot, key: keyOf(windowOf(req)) });
   }));
   const beat = (req, res, next) => {
-    try { projects.heartbeatEdit(req.params.prj, windowOf(req), pageOf(req)); } catch (e) { return sendError(req, res, e); }
+    try { notifyIfReopened(req.params.prj, () => projects.heartbeatEdit(req.params.prj, windowOf(req), pageOf(req))); } catch (e) { return sendError(req, res, e); }
     next();
   };
   const beatJson = express.json({ limit: '1kb', type: 'application/json' });

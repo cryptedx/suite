@@ -21,6 +21,7 @@ import { createCatalogView } from './catalog-view.js';
 import { createSettingsPage } from './settings-page.js';
 import { withSecureAccess, ensureRoutingKey } from './secure-retry.js';
 import { createAppContextMenu } from '../../shared/ui/app-context-menu.js';
+import { createSettingsKey } from '../../shared/ui/settings-key.js';
 import { createLogoMenu } from '../../shared/ui/logo-menu.js';
 import { createLogout } from '../../shared/ui/logout.js';
 import { errorText } from './labels.js';
@@ -141,6 +142,7 @@ function recordCatalog(info) {
 
 const tabs = createDevicesTabs({ host: document.getElementById('shell-tabs'), onOpen: showTab, onClose: (key) => { nav.removeTab(key); devs.close(key); } });
 devs = createDeviceManager({ host: views, toolsHost: viewTools, store, tabs, showTab, resolve: (tabKey) => view?.nodeForTab(tabKey) ?? null, onChange: () => view?.refresh(), setStatus: notify.setStatus });
+createSettingsKey();
 const appMenu = createAppContextMenu({ onStatus: (msg, err) => notify.setStatus(msg, err) });
 let restoring = false;
 let lastList = null;

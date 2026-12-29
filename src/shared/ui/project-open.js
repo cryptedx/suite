@@ -21,6 +21,7 @@ import { viewStorage } from '../platform/view-storage.js';
 import { setShellTabState } from './shell-tab.js';
 import { descriptionInNameOn } from '../platform/description-in-name.js';
 import { settingsSource } from '../platform/settings.js';
+import { noteSelfLocked } from './touch-id.js';
 
 export const PROJECT_TAB_ICON = 'home-city-outline';
 export const viewTabIcon = (kind) => (kind ? (kind === 'products' ? PRODUCTS_PANEL.icon : PANELS.find((x) => x.value === kind)?.icon) : null) ?? PROJECT_TAB_ICON;
@@ -313,7 +314,7 @@ ${t('„Nur lesen“ zeigt das Projekt ohne Änderungen. „Übernehmen“ bearb
       const d = P.data.get(prj);
       const active = (front ? prj === front : isActive(prj)) && (!view || (d?.project ? sh.views?.current(d) === view : (sh.views?.chosen?.(prj) ?? view) === view));
       const label = names.get(prj);
-      return tab({ key: `prj:${tabKeyOf(prj, view)}`, icon: tabIconOf(prj, view), sub: tabSubOf(prj, view), title: label, active, onClick: () => activateView(prj, view), onClose: (x) => openCloseMenu(prj, view, x), onMiddle: () => closeProject(prj),
+      return tab({ key: `prj:${tabKeyOf(prj, view)}`, icon: tabIconOf(prj, view), sub: tabSubOf(prj, view), title: label, active, dot: ctx.mcp?.dot(prj), onClick: () => activateView(prj, view), onClose: (x) => openCloseMenu(prj, view, x), onMiddle: () => closeProject(prj),
         closeWith: (action) => (action === 'project' ? closeProject(prj) : closeView(prj, view)), removable: canRemoveView(prj, view),
         drag: { group: 'prj', id: tabKeyOf(prj, view) }, onMenu: (e) => openTabMenu(e, prj, view), tooltip: () => tooltipOf(prj, view, label, tabIconOf(prj, view)) });
     });
@@ -601,6 +602,7 @@ ${t('„Nur lesen“ zeigt das Projekt ohne Änderungen. „Übernehmen“ bearb
     }
     P.gone?.delete(id);
     if (!P.open.some((o) => o.id === id) || !P.data.has(id)) return null;
+    noteSelfLocked(id);
     const run = (async () => {
       ctx.deviceUndo?.forgetProject(id);
       ctx.diagnostics?.projectClosed?.(id);

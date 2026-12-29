@@ -14,6 +14,7 @@ import { certificateSerialText, fdskText, parseCertificate } from '../core/devic
 import { N_ } from '../core/i18n.js';
 import { projectOp, stepLabel as L } from './project-step.js';
 import { createToolbarFit } from './toolbar-fit.js';
+import { createSecretText } from './secret-field.js';
 
 const STEP_CERT_ADDED = N_('Gerätezertifikat hinzugefügt');
 const STEP_CERT_REPLACED = N_('Gerätezertifikat ersetzt');
@@ -30,6 +31,7 @@ export function renderSecurityPage({ d, api, setStatus, renderProps, onProjectCh
   let selected = null;
   let table = null;
   let alive = true;
+  let hideFdsk = null;
   const menu = createContextMenu();
 
   const btn = (action, icon, text, extra = {}) => el('button', 'tool-btn', { type: 'button', 'data-action': action, title: text, 'aria-label': text, ...extra }, el('span', `mdi mdi-${icon}`), el('span', 'tool-btn-text', { text }));
@@ -45,7 +47,7 @@ export function renderSecurityPage({ d, api, setStatus, renderProps, onProjectCh
   const box = el('div', 'project-adv-table');
   const sel = createTableSelection(box, {
     attr: 'data-serial', multi: false,
-    onChange: ({ active }) => { selected = active; syncButtons(); },
+    onChange: ({ active }) => { if (active !== selected) hideFdsk?.(); selected = active; syncButtons(); },
     onContextMenu: (id, e) => { e.preventDefault(); openMenu(e); },
   });
   const state = createTableState({ emptyCls: 'project-adv-empty', delay: LOAD_DELAY_MS });
@@ -84,6 +86,13 @@ export function renderSecurityPage({ d, api, setStatus, renderProps, onProjectCh
     else if (action === 'export') exportKeyring();
     else if (action === 'import' && !readonly) file.click();
   }
+  function fdskCell(c) {
+    const cell = createSecretText(fdskText(c.fdsk), {
+      label: `${t('Fabrikschlüssel (FDSK)')} ${certificateSerialText(c.serialNumber)}`, onStatus: setStatus,
+      onShow: () => { hideFdsk?.(); sel.only(c.serialNumber); hideFdsk = cell.hide; },
+    });
+    return cell.element;
+  }
   function draw() {
     const config = {
       scope, storeKey: 'openknx.cols.advsecurity', cls: 'data-table project-devices-table project-adv-security-table', fitCells: true, lead: true,
@@ -93,7 +102,7 @@ export function renderSecurityPage({ d, api, setStatus, renderProps, onProjectCh
         const tr = el('tr', c.serialNumber === selected ? 'selected' : '', { 'data-serial': c.serialNumber, tabindex: '-1' });
         const lead = el('span', 'mdi mdi-certificate-outline', { 'aria-hidden': 'true' });
         const devices = (c.devices ?? []).map((x) => `${x.address} ${x.name}`.trim()).join(', ');
-        return { tr, lead, cells: { serial: certificateSerialText(c.serialNumber), fdsk: c.fdsk ? fdskText(c.fdsk) : '', devices: devices || t('Kein Gerät vorhanden') } };
+        return { tr, lead, cells: { serial: certificateSerialText(c.serialNumber), fdsk: c.fdsk ? fdskCell(c) : '', devices: devices || t('Kein Gerät vorhanden') } };
       },
     };
     if (!table) table = createColumnTable(box, config); else table.update(config);

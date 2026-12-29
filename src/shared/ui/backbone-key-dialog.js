@@ -2,6 +2,7 @@ import { el, NO_AUTOFILL } from './dom.js';
 import { t } from './i18n.js';
 import { createDialogFrame } from './dialog-frame.js';
 import { createHexInput } from './hex-input.js';
+import { createSecretField } from './secret-field.js';
 
 export function parseBackboneKey(text) {
   const s = String(text ?? '').replace(/[\s:-]/g, '');
@@ -55,7 +56,7 @@ export function createBackboneKeyDialog(host, { cardText = '', keyring = null, p
     note,
     el('p', 'keyring-note', { text: t('Die Suche meldet gesichertes Routing (KNX IP Secure) an der Netzwerkkarte {card}, der Editor hat aber keinen Backbone Key. Er steht im Projekt, in einer .knxkeys der ETS6 oder wird von Hand eingegeben. Die Angabe bleibt nur im Arbeitsspeicher und ist nach dem Neustart weg.', { card: cardText }) }),
     el('label', 'keyring-label', { for: key.id, text: t('Backbone Key (32 Hex-Zeichen)') }),
-    key,
+    createSecretField(key, { label: t('Backbone Key'), copy: false }),
     el('p', 'keyring-note', { text: t('oder'), style: 'margin:12px 0 0' }),
     fileRow,
     filePwBlock,

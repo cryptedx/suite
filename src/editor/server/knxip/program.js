@@ -313,7 +313,7 @@ export function createProgramService({ fixedOf = null, multicastOf = null, bus, 
   }
 
   async function runItem(spec, item, ctx, signal, meta) {
-    const link = ctx.link;
+    let link = ctx.link;
     const T = timing;
     const ia = spec.ia;
     const phase = (p) => { item.phase = p; };
@@ -411,6 +411,7 @@ export function createProgramService({ fixedOf = null, multicastOf = null, bus, 
             phase(null);
           }
           if (rfOn) { await rfOn.connect({ strict: true, secure: !!spec.secureOps, onPress: (on) => { if (on) phase('pressButton'); else if (item.phase === 'pressButton') phase(null); } }); }
+          if (meta.kind === 'restart') { meta.beforeRun?.(); meta.beforeRun = null; }
           if (meta.kind === 'restart') return await restartDevice({ link: sec?.link ?? link, ia, signal, timing: { ...T.session, ...T.reset } });
           const r = await factoryReset({ link: sec?.link ?? link, ia, mask: spec.mask ?? undefined, propertyExt: spec.propertyExt === true, keepIa: appViaReset || (!viaReset && meta.keepIa === true), signal, timing: { ...T.session, ...T.reset } });
           if (sec?.reset) spec.secureOps.onSecure({ kind: 'factory', renewToolKey: true, eraseCode: 2 });
@@ -528,7 +529,9 @@ export function createProgramService({ fixedOf = null, multicastOf = null, bus, 
           }
           if (back?.reason === 'deviceAp2Mismatch') throw new LoadRunError('ap2ProgramMismatch', { found: report.found?.id ?? null, expected: spec.deviceCheck.applicationId2 ?? null });
           if (report.silent && spec.plan.standardCheck === true) throw Object.assign(new LoadRunError('noReply'), { stepIndex: 0, op: 'Connect' });
+          if (meta.exact && back?.reason === 'deviceCheckFailed' && spec.plan.standardCheck === true) throw new LoadRunError('partialCheckFailed');
           if (back?.reason === 'deviceCheckFailed' && spec.plan.standardCheck === true) { item.upToDate = true; return { upToDate: true }; }
+          if (back && meta.exact) throw new LoadRunError('partialNotPossible', { reason: back.reason });
           if (back) spec.plan = { ...spec.replanFull(), fallback: back };
           spec.deviceCheck = null;
         }
@@ -542,7 +545,8 @@ export function createProgramService({ fixedOf = null, multicastOf = null, bus, 
           const check = spec.promptCheck;
           spec.promptCheck = null;
           const { back, report } = await readDevice(check);
-          if (back && (back.reason === 'deviceNotLoaded' || back.reason === 'deviceAppMismatch')) {
+          if (meta.exact && back?.reason === 'deviceAppMismatch') throw new LoadRunError('differentProgramLoaded', { found: report.found?.id ?? null });
+          if (!meta.exact && back && (back.reason === 'deviceNotLoaded' || back.reason === 'deviceAppMismatch')) {
             if (!(await askUser(meta, item, { kind: 'fullDownload', reason: back.reason, found: report.found ?? null, project: spec.promptApp ?? null }, signal))) throw Object.assign(new Error('Abgebrochen'), { name: 'AbortError' });
           }
         }
@@ -551,6 +555,7 @@ export function createProgramService({ fixedOf = null, multicastOf = null, bus, 
         logApdu(ctx, spec, info, way);
         let offer = way;
         let fellBack = false;
+        let reopened = false;
         let touched = false;
         let wrote = false;
         let deviceUnloaded = null;
@@ -585,11 +590,13 @@ export function createProgramService({ fixedOf = null, multicastOf = null, bus, 
           const session = createDeviceSession({ link, ia, own: link.ia, timing: sessionTiming, maxApdu: T.apdu ?? APDU_STD, repeats: 3, ...(hook ? { secure: hook } : {}) });
           const secureRun = secure ? { commissioning: secure.commissioning, own: link.ia, ia, ss, hook, keys: secure.keys, tables: secure.tables, proxyKeys: secure.proxyKeys, ipSecure: secure.ipSecure, stamp: () => etsSequence(T.secureNow?.()), onSecure: secure.onSecure, syncMs: T.secureSyncMs, syncGapMs: T.secureSyncGapMs, toJSON: () => '[secure]' } : null;
           try {
+            meta.beforeRun?.();
+            meta.beforeRun = null;
             logProcedureHead(ctx.action, spec, plan, meta.kind, offer);
             const r = await runProcedure(plan.steps, session, {
               secureRun, deviceApdu: deviceApduOf(meta.project, ia), apduRetryPossible: !fellBack, ...(fastMode ? { beforeConnect: fastMode } : {}),
               image: plan.image, tables: plan.tables, values: plan.runValues, expect: plan.expect, signal, part: plan.part ?? null, readDiff: plan.readDiff === true, loadedImage: plan.loadedImage ?? null, timing: T.run,
-              standardCheck: plan.standardCheck === true,
+              standardCheck: plan.standardCheck === true, exact: meta.exact,
               tablePolicy: plan.tablePolicy ?? null,
               toFull: plan.part && typeof spec.replanFull === 'function' ? () => { const f = fullOf(); return { steps: f.steps, image: f.image, tables: f.tables, values: f.runValues, part: f.part ?? null }; } : null,
               prefer: plan.preferPartial && spec.preferCheck ? { check: (s, report) => checkDeviceForPartial({ session: s, check: spec.preferCheck, signal, report }), loadedImage: plan.preferImage ?? null, steps: plan.preferSteps ?? null, part: plan.preferPart ?? null } : null, wayApdu: offer,
@@ -635,6 +642,7 @@ export function createProgramService({ fixedOf = null, multicastOf = null, bus, 
             const { images, ...rest } = r;
             if (bidirEnd) rest.rfBidirTimeout = bidirEnd;
             if (r.aborted && touched && !(r.wrote === true && r.unloaded === false)) rest.unloaded = true;
+            if (r.aborted && wrote) rest.wrote = true;
             item.apdu = settleSilent(ctx, { ...item.apdu, device: r.apdu.device, used: r.apdu.used });
             if (meta.kind === 'unloadApp' && meta.keepProgMode !== true && !r.aborted && Number.isInteger(r.mask)) {
               phase('progModeOff');
@@ -691,6 +699,14 @@ export function createProgramService({ fixedOf = null, multicastOf = null, bus, 
             if (ranFull(e) && (e.wrote === true || e.unloaded === true)) toFullPlan();
             const used = session.maxApdu();
             item.apdu = { ...item.apdu, used };
+            if (e instanceof LoadRunError && e.tunnelIas && !reopened && !e.restarted && ['connectionClosed', 'noReply'].includes(e.code) && !signal?.aborted) {
+              reopened = true;
+              await session.close().catch(() => {});
+              const fresh = await ctx.reopenTunnel?.(e.tunnelIas).catch(() => null);
+              if (signal?.aborted) throw Object.assign(new Error('Abgebrochen'), { name: 'AbortError' });
+              link = ctx.link;
+              if (fresh) { item.step = null; continue; }
+            }
             const afterRestart = e instanceof LoadRunError && (e.restarted === true || APDU_NO_RETRY_OPS.has(e.op));
             if (e instanceof LoadRunError && !fellBack && !afterRestart && apduRetryReason(e, session) && e.stepIndex !== undefined && etsFallbackApdu(used, { secure: !!secure }) !== null && !signal?.aborted) {
               fellBack = true;
@@ -726,19 +742,19 @@ export function createProgramService({ fixedOf = null, multicastOf = null, bus, 
     return new Date(Number.isFinite(v) && v <= receivedAt ? v : receivedAt).toISOString();
   }
 
-  function start({ kind, project = null, items, mode = 'button', keepIa = false, keepProgMode = false, onDevice = null, batch = null, startedAt = null, receivedAt = Date.now(), job: wish = null } = {}) {
+  function start({ kind, project = null, items, mode = 'button', keepIa = false, keepProgMode = false, onDevice = null, batch = null, startedAt = null, receivedAt = Date.now(), job: wish = null, key: pinned = null, exact = false, beforeRun = null } = {}) {
     if (!PROGRAM_KINDS.includes(kind)) fail(400, 'invalid');
     if (!Array.isArray(items) || !items.length) fail(400, 'invalid');
     items = startOrder(kind, items);
     const choice = choiceFor(project);
-    const bound = batchLinks.keyOf(batch, choice);
+    const bound = pinned ?? batchLinks.keyOf(batch, choice);
     const forIa = forTarget(items[0]?.address ?? null, fixedOf?.(typeof project === 'string' && project ? project : null) ?? null, multicastOf?.(typeof project === 'string' && project ? project : null) ?? null, typeof project === 'string' && project ? project : null);
     const b = gate(bound, forIa);
     const auto = !bound && b.autoFor?.({ forIa }) === true;
     const first = bound ?? (auto ? null : b.status(undefined, { forIa }).target?.key ?? null);
     const hold = !!bound && batchLinks.connected(batch);
     const meta = {
-      kind, project, mode, keepIa: keepIa === true, keepProgMode: keepProgMode === true, startedAt: startOf(startedAt, receivedAt), finishedAt: null, source: null, failure: null, current: -1,
+      kind, project, mode, exact: exact === true, beforeRun, keepIa: keepIa === true, keepProgMode: keepProgMode === true, startedAt: startOf(startedAt, receivedAt), finishedAt: null, source: null, failure: null, current: -1,
       items: items.map((i) => ({ id: i.id, address: i.address ?? null, name: i.name ?? '', state: 'pending', startedAt: null, finishedAt: null, phase: null, step: null, bytes: null, work: null, sub: null, fallback: null, upToDate: false, result: null, error: null, projectError: null, apdu: null, ask: null })),
       pending: null,
     };
@@ -797,6 +813,21 @@ export function createProgramService({ fixedOf = null, multicastOf = null, bus, 
           meta.source = fresh.source;
           ctx.relinked = true;
           return ctx.link;
+        };
+        // The interface may have moved the tunnel in use to one of these addresses: only a new tunnel learns its address.
+        // A tunnel on a factory address (15.15.x) always qualifies: On a first load interfaceIa can still be the factory one.
+        ctx.reopenTunnel = async (ias) => {
+          const { ia, routing, dropTunnel } = ctx.link;
+          if (routing || typeof dropTunnel !== 'function' || !Number.isInteger(ia) || ias.includes(ia)) return null;
+          if (!mayBeInterface(current?.ia) && ia >> 8 !== 0xff) return null;
+          if (guard.failure() || guard.signal.aborted) return null;
+          action?.device('tunnel-address-changed', { device: current?.address, ia: iaText(ia) });
+          guard.expectLoss();
+          lostLinks.set(linkKey(b), { at: now() });
+          dropTunnel();
+          const fresh = await reconnectLink(current?.address);
+          meta.source = { ...meta.source, ...fresh.source };
+          return ias.includes(ctx.link.ia) ? ctx.link : null;
         };
         const all = items.map((_, n) => n);
         const phases = kind === 'unloadAll'

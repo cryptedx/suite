@@ -13,6 +13,7 @@ import { readInfoNode } from '../serial/serial-node.mjs';
 import { isAutoAskOn, posixResetRisk, resetRisk, serialHint } from '../usb/usb-ids.mjs';
 import { ConnectionError } from '../../shared/server/knxip/connections.js';
 import { createConnectionTester, accessCandidatesFor } from '../../shared/server/knxip/connection-test.js';
+import { createTunnelChoices } from '../../shared/server/knxip/tunnel-choices.js';
 import { createFlash, crossSite } from './flash.mjs';
 import { createConsoleHub } from '../serial/console-session.mjs';
 import { createConsoleRoutes } from './console.mjs';
@@ -486,6 +487,7 @@ export async function startServer({ discovery, knx = null, language = null, view
         let id = null;
         try { id = rawId ? decodeURIComponent(rawId) : null; } catch { throw new ManagedError(400, 'badAddress', N_('Ungültige Adresse')); }
         if (id === 'test' && req.method === 'POST') return json(res, 200, await (knx.connectionTest ?? (connectionTester ??= createConnectionTester({ accessCandidates: accessCandidatesFor({ secureAccess, getResult: () => knx.monitor?.state().result ?? null }) }))).test(await readBody(req)));
+        if (id === 'tunnels' && req.method === 'POST') return json(res, 200, await createTunnelChoices({ secureAccess, getResult: () => monitor.state().result ?? null })(await readBody(req)));
         if (!id && req.method === 'GET') return json(res, 200, connections.list());
         if (!id && req.method === 'POST') return json(res, 201, connections.add(await readBody(req)));
         if (id && req.method === 'PUT') return json(res, 200, connections.update(id, await readBody(req)));

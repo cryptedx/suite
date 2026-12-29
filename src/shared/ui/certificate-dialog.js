@@ -1,5 +1,6 @@
 import { el, NO_AUTOFILL } from './dom.js';
 import { t } from './i18n.js';
+import { createSecretEye } from './secret-field.js';
 import { parseCertificate, certificateGroups, certificateText, certificateFromQrText, CERTIFICATE_GROUPS } from '../core/device-security.js';
 import { decodeBarcode } from '../core/barcode-decode.js';
 import { serialText } from '../core/project-info.js';
@@ -65,7 +66,8 @@ export function createCertificateDialog(host, { device = '', serial = null, exis
     'aria-label': t('Zertifikat, Gruppe {n} von {count}', { n: i + 1, count: CERTIFICATE_GROUPS }), 'data-part': String(i),
   }));
   const parts = el('div', 'certificate-parts', { role: 'group', 'aria-label': t('Gerätezertifikat') },
-    ...inputs.flatMap((inp, i) => (i ? [el('span', 'certificate-sep', { text: '-', 'aria-hidden': 'true' }), inp] : [inp])));
+    ...inputs.flatMap((inp, i) => (i ? [el('span', 'certificate-sep', { text: '-', 'aria-hidden': 'true' }), inp] : [inp])),
+    createSecretEye((on) => { for (const x of inputs) x.type = on ? 'text' : 'password'; }, { label: t('Gerätezertifikat') }).button);
   const error = el('div', 'form-error certificate-error', { role: 'alert' });
   const note = el('div', 'form-note certificate-note');
   frame.body.append(subs, intro, cameraBox, cameraNote, parts, note, error);

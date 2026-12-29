@@ -6,7 +6,7 @@ import { cloudKey } from '../../../../shared/core/cloud-connect.js';
 import { certificatesOfAttrs, IP_SECURITY_KEYS, ipSecureHash, parseCertificate, secureCommissioningLocked } from '../../../../shared/core/device-security.js';
 import { createDomains, gaSecureIn, gaSecureOrNull, gaStateAfter, lineOfAddress, placeOf, plainAfterDeactivation, proxySendersOf } from '../../../core/device-security-impact.js';
 import { groupSendRank, keyBytes, secureTablesOfDevice, sendersOfProject } from '../../../core/secure-tables.js';
-import { ipSecureLayout, tunnelUserId } from '../../../core/ip-secure-steps.js';
+import { ipSecureLayout, tunnelTableFrom0, tunnelUserId } from '../../../core/ip-secure-steps.js';
 import { isolationBlocks, proxyEntriesOf as proxyEntriesFromSides } from '../../../core/security-proxy-steps.js';
 import { filterTable } from '../../../../shared/core/filter-table.js';
 import { ipSecureLatencyPids } from '../../../../shared/core/backbone-latency.js';
@@ -22,7 +22,7 @@ import { child, kids } from '../../../../shared/core/xml.js';
 import { serialText } from '../../../../shared/core/project-info.js';
 import { N_ } from '../../../../shared/core/i18n.js';
 import { secureTunnelSlots, tunnelPasswordShown } from '../../../../shared/core/tunnel-security.js';
-import { tunnelsOf, tunnelAddressText } from '../../../../shared/core/tunnels.js';
+import { tunnelsOf, tunnelAddressText, tunnelReserved } from '../../../../shared/core/tunnels.js';
 import { now, StoreError } from './base.js';
 import { resetMediumConfig } from './checks.js';
 import { randomKey } from '../../../../shared/core/knxproj-write.js';
@@ -31,7 +31,7 @@ import { securedOf } from './xml-write.js';
 import { background, rethrowFrozen } from './xml-doc.js';
 import { journalStats } from './journal.js';
 import { projectRoot } from '../../../../shared/server/product-places.js';
-import { accessChain } from '../../../../shared/server/knx-secure/secure-attempts.js';
+import { accessChain, accessList, withoutReserved } from '../../../../shared/server/knx-secure/secure-attempts.js';
 import { META_VERSION, deviceProduct } from '../../../../shared/core/meta.js';
 import { derivedFresh } from './derive.js';
 import { MEMO_VERSION } from './device-app-memo.js';
@@ -98,7 +98,7 @@ export function createSecurity(ctx) {
       for (const { t, i } of slots) {
         const password = tunnelPasswordOf(prj, p, d, t);
         const login = password ? tunnelLoginOf(prj, p, d, i, pw) : null;
-        if (login) logins.push({ user: login.user, password: login.password, authCode: pw.authenticationCode ?? null, ...(d.address && Number.isInteger(t.address) && { tunnels: [tunnelAddressText(d, t)] }) });
+        if (login) logins.push({ user: login.user, password: login.password, authCode: pw.authenticationCode ?? null, ...(d.address && Number.isInteger(t.address) && { tunnels: [tunnelAddressText(d, t)] }), seats: [{ slot: i + 1, name: t.name || null }], ...(tunnelReserved(t.name) && { reserved: true }) });
       }
       const tunnel = accessChain(logins);
       const management = pw.managementPassword || pw.authenticationCode ? { user: 1, password: pw.managementPassword ?? '', authCode: pw.authenticationCode ?? null } : null;
@@ -445,7 +445,7 @@ export function createSecurity(ctx) {
     const facts = {
       routing: backboneSecureOf(prj, p) && !bcu1Device(prj, d), latency, fraction,
       deviceManagement: !!pw.authenticationCode || layout.users.some((x) => x !== ''), authCode: !!pw.authenticationCode, userCount: layout.users.length,
-      tunnelling: layout.tunnelUsers.length > 0, tunnelUsers: layout.tunnelUsers,
+      tunnelling: layout.tunnelUsers.length > 0, tunnelUsers: tunnelTableFrom0(d) ? layout.tunnelUsers.map(([user, index]) => [user, index - 1]) : layout.tunnelUsers,
       tunnellingOpen: layout.tunnelUsers.length === 0 && secureTunnelSlots(tunnelsOf(d)).length > 0,
     };
     if (!withSecrets) return { facts };
@@ -650,7 +650,7 @@ export function createSecurity(ctx) {
   function cloudTunnelAccess(prj, serial) {
     const info = projectInfos().find((p) => p.id === prj);
     const e = info && cachedAccess(info)?.find((x) => x.serial === serial && x.tunnel);
-    return e ? structuredClone(e.tunnel) : null;
+    return e ? structuredClone(accessChain(withoutReserved(accessList(e.tunnel)))) : null;
   }
   const cloudToolKey = (prj, serial) => cloudEntries(prj).find(({ d }) => d.serialNumber.toUpperCase() === serial)?.key ?? null;
 

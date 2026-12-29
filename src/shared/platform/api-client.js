@@ -964,6 +964,12 @@ export function createApiClient({ transport, lang = () => 'de-DE', uiLang = SOUR
       get: () => call('GET', 'apdu-max'),
       set: (apduMax) => call('PUT', 'apdu-max', { apduMax }),
     },
+    claudeAccess: {
+      get: () => call('GET', 'claude-access'),
+      setOn: (on) => call('PUT', 'claude-access', { on }),
+      setRights: (id, rights) => call('PUT', `claude-access/${enc(id)}`, rights),
+    },
+    claudeLive: { get: () => call('GET', 'claude-live', undefined, { background: true }) },
     searchFolders: {
       list: () => call('GET', 'search-folders'),
       create: (data) => call('POST', 'search-folders', data),
@@ -1122,6 +1128,7 @@ export function createApiClient({ transport, lang = () => 'de-DE', uiLang = SOUR
         update: (id, c) => call('PUT', `diagnostics/connections/${encodeURIComponent(id)}`, c),
         remove: (id) => call('DELETE', `diagnostics/connections/${encodeURIComponent(id)}`),
         test: (c) => call('POST', 'diagnostics/connections/test', c),
+        tunnels: (c) => call('POST', 'diagnostics/connections/tunnels', c),
       },
       interfaceAddress: {
         read: (key, project = null) => call('GET', `diagnostics/interface-address?key=${encodeURIComponent(key)}${project ? `&project=${encodeURIComponent(project)}` : ''}`),

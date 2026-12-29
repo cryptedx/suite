@@ -259,7 +259,8 @@ export function createBus({ monitor, createSocket, timing = {}, mode = 'group', 
     for (let i = 0; i < list.length; i++) {
       if (stale()) return;
       const key = list[i];
-      const last = i === list.length - 1;
+      const fixed = !!H.tunnelOf?.(key);
+      const last = i === list.length - 1 || fixed; // fester Tunnel: nicht auf eine andere Schnittstelle ausweichen, und seine Meldung bleibt
       const tg = target(st, key);
       if (!tg) { tried.push({ key, name: key, code: 'none', detail: '' }); continue; }
       if (!last && tg.kind === 'tunnel' && typeof probe === 'function' && H.releasing?.(tg.key)) {
@@ -292,7 +293,7 @@ export function createBus({ monitor, createSocket, timing = {}, mode = 'group', 
           continue;
         }
         const f = failureOf(e, tg);
-        if (nextable(e) && tried.length) { tried.push({ key, name: tg.name ?? key, code: f.code, detail: f.detail, ...(e?.params?.tunnels && { tunnels: e.params.tunnels }), ...(e?.params?.users && { users: e.params.users }) }); failed(h, { code: 'autoNone', detail: '', params: { tried } }); return; }
+        if (nextable(e) && tried.length && !fixed) { tried.push({ key, name: tg.name ?? key, code: f.code, detail: f.detail, ...(e?.params?.tunnels && { tunnels: e.params.tunnels }), ...(e?.params?.users && { users: e.params.users }) }); failed(h, { code: 'autoNone', detail: '', params: { tried } }); return; }
         if (job.count > 0 && job.pinKey === null) job.pinKey = tg.key;
         failed(h, f);
         return;
@@ -523,6 +524,7 @@ export function createBus({ monitor, createSocket, timing = {}, mode = 'group', 
         interfaceIa: fresh.deviceIa ?? null,
         medium: c.medium ?? null,
         tunnelVersion: fresh.tunnelVersion ?? null,
+        ...(c.kind === 'tunnel' && { dropTunnel: () => H.dropTunnel(c) }),
         feature: (id, ms) => (c.ready && c.engine ? c.engine.featureGet(id, ms) : Promise.resolve(null)),
         endpoint: c.kind === 'usb' ? null : { key: c.key, ...(c.cloud && { cloud: true }), ip: c.ip, port: c.port, local: c.local ?? null, nat: !!c.nat, serial: fresh.serial ?? c.serial ?? null, hostIa: fresh.hostIa ?? c.hostIa ?? null, securedMgmt: !!(fresh.securedMgmt ?? c.securedMgmt) },
         send: (cemi) => {

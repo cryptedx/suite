@@ -187,15 +187,15 @@ export function createProjects({ dataDir, catalog, linkedComs = (p, d) => linked
   ]) Object.assign(ctx, create(ctx));
 
   const {
-    removeStaleStages, getGroupAddresses, addGroupAddress, updateGroupAddress, copyGroupAddress, moveGroupAddress, guardedBatch, removeGroupAddress,
-    guarded, setGroupAddressStyle, groupAddressAssociations, groupAddressLengths, groupAddressOpcInfo, groupAddressReferences, importGroupAddresses, planGroupAddressImport, linkDevice, unlinkDevice, moveLink, batchLinks,
+    removeStaleStages, getGroupAddresses, addGroupAddress, updateGroupAddress, updateGroupAddressTexts, copyGroupAddress, moveGroupAddress, guardedBatch, removeGroupAddress,
+    guarded, setGroupAddressStyle, groupAddressAssociations, groupAddressInXml, groupAddressLengths, groupAddressOpcInfo, groupAddressReferences, importGroupAddresses, planGroupAddressImport, linkDevice, unlinkDevice, moveLink, batchLinks,
     listDpts, getBuildings, addSpace, updateSpace, removeSpace, fx, deviceChannelList, groupObjectNumbers, getTopology, addArea,
     updateArea, removeArea, addLine, updateLine, removeLine, addSegment, updateSegment, removeSegment, exists, listProjects, createProject, ensureMaster, getProject, readProjectShared, updateProject, addTodo,
     updateTodo, removeTodo, removeProject, duplicateProject, stageImport, findByEtsId, importPlan, assertOverwriteAllowed, uniqueCopyName,
     newEtsProjectId, exportPaths, lockState, lockedError, unlockProject, lockProject, setPassword, zipPassword, getCover, setCover, coverTag, listCatalog,
     getCatalogEntry, catalogHardware, addToCatalog, removeFromCatalog, cleanupCatalog, catalogToGlobal, getProduct, localizedTemplate, listDevices, getDevice, addDevice,
     updateDevice, certificateList, importKeyring, addDeviceCertificate, addProjectCertificate, removeDeviceCertificate, secureImpact, secureAccess, blockingProxies, secureCouplerAccess, proxyFacts, interfaceAccessOfAsync, warmInterfaceAccess, cloudDevices, deviceSerials, cloudToolKey, cloudTunnelAccess, monitorKeys, groupSendTargets, getDevicePasswords, backboneKeyOf, backboneSecureOf, backboneModeOf, duplicateDevice, getDeviceState, getDeviceKoTree, putDeviceState, updateDeviceCom, updateDeviceTunnel, updateTunnelGroups, getTunnelPassword, tunnelUserOfSlot, listEtsApps, listAttachments, attachmentFile, addAttachment, removeAttachment, setAttachmentComment, etsAppIcon, listAddinData, getAddinData, setAddinData, deleteAddinData, batchAddinData,
-    memoryTarget, infoTarget, programInputs, getImage, setLoaded, routerApduOf, hasDeviceAt, segmentCouplers, rememberRouterApdu, hasLine, backboneAddresses, backboneConnection, backboneMulticast,
+    memoryTarget, infoTarget, programInputs, deviceParamsFromImage, getImage, setLoaded, routerApduOf, hasDeviceAt, segmentCouplers, rememberRouterApdu, hasLine, backboneAddresses, backboneConnection, backboneMulticast,
     rememberDeviceApdu, rememberDeviceApdus, reconstructDevice, reconstructDeviceCalc, removeDevice, changeApplication, checkApplication, changeWithTicket, changeWithTicketPaced, raiseSchema, raiseCheck, upgradeEts6, beginExport, repairProducts,
     listSnapshots, createBackup, backupFile, removeBackup, removeCheckpoint, restoreSnapshot, runScheduled, settlePrune, checkpoint, noteClosed, closedFor, closedError, acquireEdit, heartbeatEdit, releaseEdit, guardEdit, isHolderOrFree, editHolder, touchActivity, idleSweep, activityNow,
     historyScope, historyExit, historyList, historyUndo, historyRedo, historyGoto, historyClear, historyIdle, historyStats, historyState, historyRecordXml, getProjectView, putProjectView,
@@ -205,8 +205,8 @@ export function createProjects({ dataDir, catalog, linkedComs = (p, d) => linked
   if (!guest) removeStaleStages();
 
   const api = {
-    getGroupAddresses, addGroupAddress, updateGroupAddress, copyGroupAddress, moveGroupAddress, removeGroupAddress: guardedBatch('removeGroupAddress', removeGroupAddress),
-    setGroupAddressStyle: guarded('groupStyle', setGroupAddressStyle), groupAddressAssociations, groupAddressLengths, groupAddressOpcInfo, groupAddressReferences,
+    getGroupAddresses, addGroupAddress, updateGroupAddress, updateGroupAddressTexts, copyGroupAddress, moveGroupAddress, removeGroupAddress: guardedBatch('removeGroupAddress', removeGroupAddress),
+    setGroupAddressStyle: guarded('groupStyle', setGroupAddressStyle), groupAddressAssociations, groupAddressInXml, groupAddressLengths, groupAddressOpcInfo, groupAddressReferences,
     importGroupAddresses: guarded('importGroupAddresses', importGroupAddresses), planGroupAddressImport, linkDevice, unlinkDevice, moveLink, batchLinks, listDpts,
     getBuildings, addSpace, updateSpace, removeSpace: guarded('removeSpace', removeSpace), ...fx, deviceChannelList, groupObjectNumbers,
     removeFunction: guarded('removeFunction', fx.removeFunction), removeTrade: guarded('removeTrade', fx.removeTrade),
@@ -219,7 +219,7 @@ export function createProjects({ dataDir, catalog, linkedComs = (p, d) => linked
     listDevices, getDevice, addDevice, updateDevice, certificateList, importKeyring, addDeviceCertificate, addProjectCertificate, removeDeviceCertificate, secureImpact, secureAccess, blockingProxies, secureCouplerAccess, proxyFacts, interfaceAccessOfAsync, warmInterfaceAccess, cloudDevices, deviceSerials, cloudToolKey, cloudTunnelAccess, monitorKeys, groupSendTargets, getDevicePasswords, backboneKeyOf, backboneSecureOf, backboneModeOf, duplicateDevice, getDeviceState, getDeviceKoTree, putDeviceState,
     updateDeviceCom, updateDeviceTunnel, updateTunnelGroups, getTunnelPassword, tunnelUserOfSlot, listEtsApps, listAttachments, attachmentFile, addAttachment, setAttachmentComment,
     listAddinData, getAddinData, setAddinData, deleteAddinData, batchAddinData,
-    removeAttachment: guarded('removeAttachment', removeAttachment), etsAppIcon, memoryTarget, infoTarget, programInputs, getImage, setLoaded, routerApduOf, hasDeviceAt, segmentCouplers, rememberRouterApdu, hasLine, backboneAddresses, backboneConnection, backboneMulticast, rememberDeviceApdu, rememberDeviceApdus, reconstructDevice, reconstructDeviceCalc,
+    removeAttachment: guarded('removeAttachment', removeAttachment), etsAppIcon, memoryTarget, infoTarget, programInputs, deviceParamsFromImage, getImage, setLoaded, routerApduOf, hasDeviceAt, segmentCouplers, rememberRouterApdu, hasLine, backboneAddresses, backboneConnection, backboneMulticast, rememberDeviceApdu, rememberDeviceApdus, reconstructDevice, reconstructDeviceCalc,
     removeDevice: guardedBatch('removeDevice', removeDevice), changeApplication: guarded('changeApplication', changeApplication),
     checkApplication, changeWithTicket, changeWithTicketPaced,
     upgradeSchema: raiseSchema, upgradeCheck: raiseCheck, upgradeEts6, beginExport, repairProducts, listSnapshots, createBackup, backupFile, removeBackup, removeCheckpoint, restoreSnapshot,
@@ -237,7 +237,7 @@ export function createProjects({ dataDir, catalog, linkedComs = (p, d) => linked
   Object.assign(api, { devicesAhead: ctx.devicesAhead, appAhead: ctx.appAhead, templatesAhead: ctx.templatesAhead, aheadSlot: ctx.aheadSlot, aheadTurn: ctx.aheadTurn, aheadTail: ctx.aheadTail, aheadEpoch: (prj) => aheadEpochs.get(prj) ?? 0, getDeviceStateResident: ctx.getDeviceStateResident });
   api.modelDisk = modelDisk;
   api.parCache = parCache;
-  Object.assign(api, { settleFacts: async () => { await ctx.settleFacts(); await ctx.settlePrime(); }, factsPending: ctx.factsPending, comFactsStats: ctx.comFactsStats, factsPendingOf: ctx.factsPendingOf, comFactsOf: ctx.comFactsOf, testCtx: ctx });
+  Object.assign(api, { settleFacts: async () => { await ctx.settleFacts(); await ctx.settlePrime(); }, factsPending: ctx.factsPending, comFactsStats: ctx.comFactsStats, factsPendingOf: ctx.factsPendingOf, comFactsOf: ctx.comFactsOf, currentComs: ctx.currentComs, testCtx: ctx });
   ctx.api = api;
   Object.assign(api, { releaseMemory: ctx.releaseMemory, relieveMemory: ctx.relieve, registerMemoryReleaser: ctx.registerReleaser, memoryValve: ctx.memoryValve });
   if (sourceReady) {

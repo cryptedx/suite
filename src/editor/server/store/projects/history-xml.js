@@ -1,4 +1,5 @@
 
+import { tunnelMark } from '../../../core/ip-secure-steps.js';
 import { ATTR_ORDER } from '../../../../shared/core/knxproj-write.js';
 import { flatString } from '../../../../shared/core/detach.js';
 
@@ -196,7 +197,7 @@ export function partsChanged(textA, instA, textB, instB, addrs = null) {
   if (differs(raw(pir, textA, instA), raw(pir, textB, instB))) out.add('parameters');
   if (differs(rangeOf(textA, instA, 'ComObjectInstanceRefs'), rangeOf(textB, instB, 'ComObjectInstanceRefs'), comBusPart)) out.add('groups');
   const cfg = ['Security', 'IPConfig', 'BusInterfaces', 'RfFastAckSlots'];
-  if (differs(raw(cfg, textA, instA), raw(cfg, textB, instB))) out.add('config');
+  if (differs(raw(cfg, textA, instA), raw(cfg, textB, instB)) || tunnelMark(getAttr(tagA, 'Description')) !== tunnelMark(getAttr(tagB, 'Description'))) out.add('config');
   return out;
 }
 const PIR_RE = new RegExp(`<ParameterInstanceRef\\b${ATTRS}(?:/>|>[\\s\\S]*?</ParameterInstanceRef>)`, 'g');

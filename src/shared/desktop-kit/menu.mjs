@@ -1,12 +1,15 @@
 import { zoomMenu } from './zoom.mjs';
 
-export function macMenuTemplate(t, appName, zoom = {}) {
+export const SETTINGS_ITEM = 'settings';
+
+export function macMenuTemplate(t, appName, zoom = {}, { openSettings = null } = {}) {
   const app = { app: appName };
   return [
     {
       label: appName,
       submenu: [
         { role: 'about', label: t('Über {app}', app) }, { type: 'separator' },
+        ...(openSettings ? [{ id: SETTINGS_ITEM, label: t('Einstellungen …'), accelerator: 'CommandOrControl+,', click: () => openSettings() }, { type: 'separator' }] : []),
         { role: 'services', label: t('Dienste') }, { type: 'separator' },
         { role: 'hide', label: t('{app} ausblenden', app) }, { role: 'hideOthers', label: t('Andere ausblenden') },
         { role: 'unhide', label: t('Alle einblenden') }, { type: 'separator' },

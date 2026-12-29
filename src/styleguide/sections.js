@@ -10,11 +10,12 @@ import { SECTIONS_PROJEKT_EIGENSCHAFTEN } from './sections/projekt-eigenschaften
 import { SECTIONS_PROJEKT_SEITENLEISTE } from './sections/projekt-seitenleiste.js';
 import { SECTIONS_DIAGNOSE } from './sections/diagnose.js';
 import { SECTIONS_DIAGNOSE_TESTSUITE } from './sections/diagnose-testsuite.js';
+import { SECTIONS_MCP } from './sections/mcp.js';
 
 export { BEREICHE } from './bereiche.js';
 export const SECTIONS = [
   ...SECTIONS_GRUNDLAGEN, ...SECTIONS_LEISTEN_REITER, ...SECTIONS_BAUSTEINE, ...SECTIONS_TABELLEN_BAEUME,
   ...SECTIONS_DIALOGE, ...SECTIONS_DIALOGE_IMPORT, ...SECTIONS_ANSICHTEN,
-  ...SECTIONS_PROJEKT, ...SECTIONS_PROJEKT_EIGENSCHAFTEN, ...SECTIONS_PROJEKT_SEITENLEISTE, ...SECTIONS_DIAGNOSE, ...SECTIONS_DIAGNOSE_TESTSUITE,
+  ...SECTIONS_PROJEKT, ...SECTIONS_PROJEKT_EIGENSCHAFTEN, ...SECTIONS_PROJEKT_SEITENLEISTE, ...SECTIONS_DIAGNOSE, ...SECTIONS_DIAGNOSE_TESTSUITE, ...SECTIONS_MCP,
 ];
 export const sectionsOf = (bereich) => SECTIONS.filter((s) => s.bereich === bereich);

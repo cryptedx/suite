@@ -6,7 +6,7 @@ export const BEREICHE = [
   { key: 'bausteine', title: 'Bausteine', icon: 'widgets-outline', intro: 'Knöpfe, Felder und Auswahl: Schaltflächen, Zahl mit Spinner, Datum, Farbe, Adressen, Suchfeld, Auswahlfeld, Schrittleiste und Tooltip.' },
   { key: 'tabellen-baeume', title: 'Tabellen und Bäume', icon: 'file-tree-outline', intro: 'Spaltentabellen mit Spaltenmenü, Zeilen-Fortschritt, Baum und Topologie-Baum.' },
   { key: 'dialoge', title: 'Dialoge', icon: 'dock-window', intro: 'Gerüst und Rückfragen, Eingabe-, Import-, Hinzufügen- und Listendialoge, Geräteinfo, Projekt teilen, Gruppenadressen.' },
-  { key: 'ansichten', title: 'Ansichten', icon: 'monitor-dashboard', intro: 'Geräteansicht, Parameterseite mit Steuerelementen, Speicher, Kontexthilfe, Einstellungen, Startseiten, Katalog und Ansichtsrahmen.' },
+  { key: 'ansichten', title: 'Ansichten', icon: 'monitor-dashboard', intro: 'Geräteansicht, Parameterseite mit Steuerelementen, Speicher, Kontexthilfe, Einstellungen, Startseiten, Katalog, Ansichtsrahmen und der MCP-Tab.' },
   { key: 'projekt', title: 'Projekt', icon: 'folder-outline', intro: 'Projektleiste und -fenster, Projekt-Eigenschaften und Tags, Seitenleiste (Eigenschaften, Aufgaben, Historie, Operationen), Verknüpfen.' },
   { key: 'diagnose', title: 'Diagnose', icon: 'stethoscope', intro: 'Gruppenmonitor, Busmonitor, Linien-Scan und Sende-Bereich der Diagnose (nur Editor).' },
   { key: 'devices', title: 'Devices', icon: 'chip', intro: 'Oberfläche des Gerätemanagers (OpenKNX Devices): eigenes Stylesheet src/devices/ui/devices.css, noch kein Muster auf dieser Seite – die Beschreibung steht in der Doku.' },

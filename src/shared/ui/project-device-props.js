@@ -282,7 +282,7 @@ export function createProjectDeviceProps(sh) {
       }, (e) => { if (pwCache.key === key) pwCache.key = ''; setStatus(e.message, e); });
     }
     const sec = pwCache.values;
-    const field = (k, label) => ({ key: k, label, kind: 'text', labelIcon: 'shield', strength: true, value: sec?.[k] ?? '', readonly: !sec, mask: devicePasswordMask });
+    const field = (k, label) => ({ key: k, label, kind: 'text', secret: true, onStatus: setStatus, labelIcon: 'shield', strength: true, value: sec?.[k] ?? '', readonly: !sec, mask: devicePasswordMask });
     return [field('managementPassword', t('Inbetriebnahmepasswort')), field('authenticationCode', t('Authentifizierungscode'))];
   }
 
@@ -453,7 +453,10 @@ export function createProjectDeviceProps(sh) {
   }
 
   const tunnelPasswords = new Map();
+  let tunnelPasswordsOf = null;
   async function loadTunnelPassword({ d, dv, index }) {
+    // Neu geladenes Projekt, etwa nach „Rückgängig“: Verdeckt fiele ein altes Passwort nicht auf
+    if (tunnelPasswordsOf !== d.project) { tunnelPasswordsOf = d.project; tunnelPasswords.clear(); }
     const key = `${d.id}:${dv.id}:${index}`;
     if (tunnelPasswords.has(key)) return;
     tunnelPasswords.set(key, null);
@@ -513,7 +516,7 @@ export function createProjectDeviceProps(sh) {
       ]),
       { key: 'description', label: t('Beschreibung'), kind: 'textarea', value: slot.description ?? '', readonly: RO },
       ...(!RO && tunnelPasswordShown(dv, slot, entryOf(d, dv)?.apps?.find((a) => a.id === dv.appId)?.secure) ? [
-        { key: 'password', label: t('Passwort'), labelIcon: 'shield', kind: 'text', value: tunnelPasswords.get(`${d.id}:${dv.id}:${index}`) ?? '', readonly: tunnelPasswords.get(`${d.id}:${dv.id}:${index}`) == null, maxLength: TUNNEL_PASSWORD_MAX,
+        { key: 'password', label: t('Passwort'), labelIcon: 'shield', kind: 'text', secret: true, onStatus: setStatus, value: tunnelPasswords.get(`${d.id}:${dv.id}:${index}`) ?? '', readonly: tunnelPasswords.get(`${d.id}:${dv.id}:${index}`) == null, maxLength: TUNNEL_PASSWORD_MAX,
           validate: (v) => !!checkTunnelPassword(v).ok, invalidTitle: () => t('Das Passwort darf nur ASCII-Zeichen enthalten.') },
       ] : []),
       ...(slot.bus !== undefined && slot.busType !== 'Internal' ? [

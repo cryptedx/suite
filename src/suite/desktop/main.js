@@ -11,7 +11,8 @@ import { showWindowSafely } from '../../shared/desktop-kit/show-window.mjs';
 import { ensureLinuxDesktopEntry } from '../../shared/desktop-kit/linux-desktop-entry.mjs';
 import { attachPermissionPolicy } from '../../shared/desktop-kit/permissions.mjs';
 import { attachPassword } from '../../shared/desktop-kit/attach-password.mjs';
-import { macMenuTemplate } from '../../shared/desktop-kit/menu.mjs';
+import { macMenuTemplate, SETTINGS_ITEM } from '../../shared/desktop-kit/menu.mjs';
+import { OPEN_SETTINGS_CHANNEL } from '../../shared/desktop-kit/settings-bridge.mjs';
 import { createUtilityCalcSpawn } from '../../editor/desktop/calc-starter.mjs';
 import { createUtilityReaderSpawn } from '../../devices/desktop/reader-spawn.mjs';
 import { createFlashPortGate, FLASH_PORT_CHANNEL, FLASH_PORT_CANCEL_CHANNEL } from '../../devices/desktop/flash-port.mjs';
@@ -27,6 +28,8 @@ import { attachTheme } from '../../shared/desktop-kit/theme.mjs';
 import { createWindowManager } from './windows.mjs';
 import { createDesktopUpdater } from './updater.mjs';
 import { prepareInstall } from './install-order.mjs';
+import { attachTouchId } from './touch-id.mjs';
+import { claudeKeyStore } from './claude-key.mjs';
 
 const version = typeof OPENKNX_VERSION === 'string' && OPENKNX_VERSION ? OPENKNX_VERSION : app.getVersion();
 const buildTime = typeof OPENKNX_BUILD_TIME === 'string' ? OPENKNX_BUILD_TIME : null;
@@ -162,7 +165,11 @@ function run() {
     if (process.platform === 'win32') app.setUserTasks(userTasks({ exe, lang: lang(), iconOf: (t) => windowIconFile(resourcesBase, t, 'ico') }));
     if (process.platform === 'darwin') {
       const focused = () => zooms.get(BrowserWindow.getFocusedWindow()?.id);
-      Menu.setApplicationMenu(Menu.buildFromTemplate(macMenuTemplate(translator(lang()), APP_NAME, { step: (d) => focused()?.step(d), reset: () => focused()?.reset() })));
+      Menu.setApplicationMenu(Menu.buildFromTemplate(macMenuTemplate(translator(lang()), APP_NAME, { step: (d) => focused()?.step(d), reset: () => focused()?.reset() }, {
+        openSettings: () => BrowserWindow.getFocusedWindow()?.webContents.send(OPEN_SETTINGS_CHANNEL),
+      })));
+      // Das Startfenster hat keine Einstellungen, dort ist der Eintrag grau.
+      app.on('browser-window-focus', (e, win) => { Menu.getApplicationMenu().getMenuItemById(SETTINGS_ITEM).enabled = win !== manager.get('start'); });
     } else Menu.setApplicationMenu(null);
     const distribution = desktopDistribution({ platform: process.platform, env: process.env, isPackaged: app.isPackaged });
     const updater = createDesktopUpdater({
@@ -183,7 +190,7 @@ function run() {
         version, buildTime, versionInfo: () => ({ version, hash: null }),
         update: { distribution, channel: channelOf(typeof OPENKNX_CHANNEL === 'string' ? OPENKNX_CHANNEL : '', process.env), install: updater }, out: (t) => log(t), err: (t) => log(t),
         options: {
-          editor: { calcSpawn: createUtilityCalcSpawn({ utilityProcess, scriptPath: res.calcChild }), usb: 'system' },
+          editor: { calcSpawn: createUtilityCalcSpawn({ utilityProcess, scriptPath: res.calcChild }), usb: 'system', claudeKey: claudeKeyStore({ startFile: path.join(resourcesBase, 'nightly.json') }) },
           devices: { serialSpawn: createUtilityReaderSpawn({ utilityProcess, scriptPath: path.join(res.suite, 'devices', 'win-reader.cjs') }), ...(app.isPackaged && process.platform === 'win32' ? { kpsPath: res.kps } : {}) },
         },
       });
@@ -201,6 +208,7 @@ function run() {
     requests = trackRequests(suite.server);
     const ses = session.defaultSession;
     attachPassword(ses, origin, password);
+    attachTouchId({ app, ipcMain, dir: path.dirname(paths.window), origin, password, log });
     const devicesContents = () => manager.get('devices')?.webContents;
     const trusted = (e) => !!devicesContents() && e.sender === devicesContents() && isAppUrl(e.senderFrame?.url ?? '', origin);
     const flashGate = createFlashPortGate();
@@ -220,7 +228,7 @@ function run() {
     };
     open({ windows: startArgs.windows });
     for (const argv of pending.splice(0)) handleSecond(argv);
-    if (fellBack) dialog.showMessageBox({ type: 'info', title: APP_NAME, message: portNoticeText(lang(), SUITE_PORT, suite.port) }).catch(() => {});
+    if (fellBack && !process.env.OPENKNX_NIGHTLY_PROBE) dialog.showMessageBox({ type: 'info', title: APP_NAME, message: portNoticeText(lang(), SUITE_PORT, suite.port) }).catch(() => {});
     app.on('activate', () => { if (manager.count() === 0 && !quitting) manager.show('start'); });
   });
 

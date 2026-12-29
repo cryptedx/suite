@@ -8,7 +8,7 @@ export const secureUserOk = (v) => /^\d{1,3}$/.test(String(v).trim()) && Number(
 
 const ids = { n: 0 };
 
-export function createSecureAccessDialog(host, { interfaceText = '', purpose = 'tunnel', wrong = false, source = null, busy = null, keyring = null, keyringWrong = false, keyringNotice = null, onClose } = {}) {
+export function createSecureAccessDialog(host, { interfaceText = '', purpose = 'tunnel', wrong = false, source = null, busy = null, tunnelUser = null, keyring = null, keyringWrong = false, keyringNotice = null, onClose } = {}) {
   let resolve;
   const result = new Promise((r) => { resolve = r; });
   let closed = false;
@@ -21,7 +21,7 @@ export function createSecureAccessDialog(host, { interfaceText = '', purpose = '
   const free = Array.isArray(busy?.free) ? busy.free : [];
   let freeUser = DEFAULT_TUNNEL_USER;
   while (taken.includes(freeUser) && freeUser < 127) freeUser += 1;
-  const userSpin = numberSpinner({ id: `${id}-user`, min: 1, max: 127, value: String(management ? 1 : freeUser), disabled: management, boxClass: 'secure-access-user', attrs: NO_AUTOFILL });
+  const userSpin = numberSpinner({ id: `${id}-user`, min: 1, max: 127, value: String(management ? 1 : tunnelUser ?? freeUser), disabled: management || !!tunnelUser, boxClass: 'secure-access-user', attrs: NO_AUTOFILL });
   const user = userSpin.input;
   const input = el('input', 'keyring-input secure-access-password', { id: `${id}-pw`, type: 'password', spellcheck: 'false', ...NO_AUTOFILL });
   const eye = el('button', 'keyring-eye', { type: 'button', tabindex: '-1', title: t('Passwort anzeigen'), 'aria-label': t('Passwort anzeigen'), 'aria-pressed': 'false' }, el('span', 'mdi mdi-eye-outline'));
@@ -57,6 +57,7 @@ export function createSecureAccessDialog(host, { interfaceText = '', purpose = '
     ...(wrong ? [el('p', 'keyring-note secure-access-wrong', { role: 'alert', text: wrongText })] : []),
     el('p', 'keyring-note', { text: noteText }),
     ...(management ? [el('p', 'keyring-note', { text: t('Für die Geräteverwaltung der Schnittstelle gilt immer der Benutzer 1.') })] : []),
+    ...(tunnelUser && !management ? [el('p', 'keyring-note', { text: t('Für diese Verbindung ist der Tunnel von Benutzer {user} fest gewählt. Ändern: Einstellungen, Verbindungen, Eigene Tunnel.', { user: tunnelUser }) })] : []),
     el('label', 'keyring-label', { for: user.id, text: t('Benutzer') }),
     userSpin.element,
     el('label', 'keyring-label', { for: input.id, text: t('Passwort'), style: 'margin-top:12px' }),

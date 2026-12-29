@@ -6,6 +6,7 @@ export { createVendorImages } from '../../../shared/ui/vendor-images.js';
 export { createCrumbPath } from '../../../shared/ui/crumb-path.js';
 export { el, onDoubleClick } from '../../../shared/ui/dom.js';
 export { DEVICE_ICON, DEVICE_ICON_PROPS } from '../../../shared/ui/device-icon.js';
+export { createSettingsKey } from '../../../shared/ui/settings-key.js';
 export { createTabScroller } from '../../../shared/ui/tab-scroller.js';
 export { createShellTab, setShellTabState, renderShellTabs } from '../../../shared/ui/shell-tab.js';
 export { createTopologyTree, DEVICE_DRAG_TYPE, isDeviceDrag, deviceDragIds } from '../../../shared/ui/topology-tree.js';

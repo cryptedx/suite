@@ -323,6 +323,29 @@ export function createProgramming(ctx) {
     try { return reconstructDevice(prj, dev, body, { ...opts, calc: session?.exec ?? null }); } finally { session?.close(); }
   }
 
+  // Wie beim Übernehmen, aber es wird nichts gespeichert: Projekt und Gerät nebeneinander
+  async function deviceParamsFromImage(prj, dev, image) {
+    if (!validImage(image)) throw new StoreError(400, N_('Ungültiges Speicherbild.'));
+    const d = findDevice(readProject(prj), dev);
+    if (!d.appId || image.appId !== d.appId) throw new StoreError(409, N_('Das Speicherbild gehört zu einer anderen Applikation als das Projektgerät.'));
+    const st = readState(prj, d) ?? {};
+    const tpl = localizedTemplate(prj, d.pid, d.appId, st.lang);
+    if (!tpl) throw new StoreError(404, 'Applikation nicht im Produkt.');
+    const model = instanceModelFor(tpl, st.values ?? {});
+    const inputs = paramInputs(prj, tpl, st, { image, params: true }, d);
+    const run = (exec) => {
+      // Ohne Ergebnis geblieben, ob abgebrochen oder gescheitert
+      let calcsOpen = false;
+      const calc = exec && ((job) => { const r = exec(job); if (r === null) calcsOpen = true; return r; });
+      const project = { model, values: beforeValues(tpl, st, calc, model) };
+      const device = reconstructInstances(tpl, image, { ...inputs, calc });
+      return { template: tpl, mode: reconstructMode(tpl), charset: inputs.charset, hasAp2: inputs.hasAp2, project, device, calcsOpen };
+    };
+    if (!templateHasCalcs(tpl, model)) return run(null);
+    const session = serverCalc.session({ script: tpl.script });
+    try { return await reconstructWithCalcs(session, run); } finally { session.close(); }
+  }
+
   function reconstructDevice(prj, dev, { image, parts = ['params', 'groups'], charset, params } = {}, { t = KEEP, calc = null } = {}) {
     if (!validImage(image)) throw new StoreError(400, N_('Ungültiges Speicherbild.'));
     if (!Array.isArray(parts) || !parts.length || !parts.every((x) => x === 'params' || x === 'groups')) throw new StoreError(400, N_('Ungültige Angabe „parts“ (erlaubt: params, groups).'));
@@ -449,5 +472,5 @@ export function createProgramming(ctx) {
     return result;
   }
 
-  return { applyAssignedIp, backboneAddresses, backboneConnection, backboneMulticast, getImage, infoTarget, memoryTarget, programInputs, reconstructDevice, reconstructDeviceCalc, rememberDeviceApdu, rememberDeviceApdus, rememberRouterApdu, routerApduOf, hasDeviceAt, segmentCouplers, segmentCouplerIdsOf, setLoaded };
+  return { applyAssignedIp, backboneAddresses, backboneConnection, backboneMulticast, deviceParamsFromImage, getImage, infoTarget, memoryTarget, programInputs, reconstructDevice, reconstructDeviceCalc, rememberDeviceApdu, rememberDeviceApdus, rememberRouterApdu, routerApduOf, hasDeviceAt, segmentCouplers, segmentCouplerIdsOf, setLoaded };
 }

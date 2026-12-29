@@ -67,6 +67,7 @@ export function createAppConfig(win, spec, { settings } = {}) {
         ? { diagnostics: spec.modules?.diagnostics, connectionSelect: spec.modules?.connectionSelect, onlineBridge: spec.modules?.onlineBridge, backboneConnection: spec.modules?.backboneConnection, welcome: spec.modules?.welcome, gaImport: spec.modules?.gaImport, testsuite: spec.modules?.testsuite }
         : { diagnostics: undefined, connectionSelect: undefined, onlineBridge: undefined, backboneConnection: undefined, welcome: undefined, gaImport: undefined, testsuite: undefined }),
       extensions: spec.modules?.extensions,
+      mcp: spec.modules?.mcp,
     },
   };
 }

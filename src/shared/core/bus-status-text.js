@@ -20,7 +20,18 @@ export const asksForTunnelAccess = (err) => isNoMoreConnections(err?.code, err?.
 
 const usersOf = (params) => (Array.isArray(params?.users) ? params.users.filter(Number.isInteger) : []);
 
+const FIXED_BUSY_TEXT = N_('Für diese Verbindung ist der Tunnel von Benutzer {user} fest gewählt. Er ist belegt, oder die Schnittstelle gibt ihn nicht heraus ({detail}). Einen anderen nimmt die App nicht.');
+const FIXED_NO_ACCESS_TEXT = N_('Für diese Verbindung ist der Tunnel von Benutzer {user} fest gewählt. Dafür ist kein Zugang bekannt, oder der Tunnel ist reserviert. Einen anderen nimmt die App nicht.');
+
+export function fixedTunnelMessage(err) {
+  if (err?.code === 'secureNoAccess' && err.params?.tunnelUser) return { text: FIXED_NO_ACCESS_TEXT, params: { user: err.params.tunnelUser } };
+  if (isNoMoreConnections(err?.code, err?.detail) && err.params?.fixedTunnel) return { text: FIXED_BUSY_TEXT, params: { user: usersOf(err.params).join(', '), detail: err.detail } };
+  return null;
+}
+
 export function busyMessage(err) {
+  const fixed = fixedTunnelMessage(err);
+  if (fixed) return fixed;
   if (!isNoMoreConnections(err?.code, err?.detail)) return null;
   const users = usersOf(err.params);
   const slots = slotsOf(err.params);

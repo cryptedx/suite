@@ -159,6 +159,7 @@ export function createApi({ fetchImpl: rawFetchImpl = (...a) => fetch(...a), aut
     add: (fields) => sharedCall('POST', 'diagnostics/connections', fields),
     update: (key, fields) => sharedCall('PUT', `diagnostics/connections/${enc(key)}`, fields),
     remove: (key) => sharedCall('DELETE', `diagnostics/connections/${enc(key)}`),
+    tunnels: (fields) => sharedCall('POST', 'diagnostics/connections/tunnels', fields),
   };
   const addressCall = async (method, path, body) => {
     try { return await call(`${API}${path}`, method, body); } catch (e) {

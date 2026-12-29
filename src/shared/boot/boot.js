@@ -29,6 +29,7 @@ import { createProjectShell } from '../ui/project-shell.js';
 import { createDeviceUndo } from '../ui/device-undo.js';
 import { createProjectUndo } from '../ui/project-undo.js';
 import { createFindKey } from '../ui/find-key.js';
+import { createSettingsKey } from '../ui/settings-key.js';
 import { createMemoryTransfer } from '../ui/memory-transfer.js';
 import { createShell } from '../ui/shell.js';
 import { createServerWatch } from '../ui/server-watch.js';
@@ -152,6 +153,7 @@ async function start(spec, settings, preloaded = null) {
   const diagnosticsModule = config.features.diagnostics ? await (preloaded?.diagnostics ?? config.modules.diagnostics()) : null;
   const connectionModule = config.features.diagnostics ? await (preloaded?.connectionSelect ?? config.modules.connectionSelect()) : null;
   const testsuiteModule = config.features.diagnostics && config.modules?.testsuite ? await (preloaded?.testsuite ?? config.modules.testsuite()) : null;
+  const mcpModule = config.modules?.mcp ? await config.modules.mcp() : null;
   splashStep('translations', 84);
   setUiLang(config.uiLang, { debug: /\/src\/shared\/boot\/boot\.js(\?|$)/.test(import.meta.url ?? '') });
   translatePage();
@@ -239,6 +241,7 @@ async function start(spec, settings, preloaded = null) {
     return changeInterfaceAddress({ api: config.api.diagnostics.interfaceAddress, ...entry, app: 'editor', project, projectOwner: (address, exceptId) => projectAddressOwner(ctx.projectModel?.(project) ?? null, address, exceptId), report: (msg) => ctx.setStatus(msg, true) });
   } : null);
   if (diagnosticsModule) ctx.diagnostics = diagnosticsModule.createDiagnosticsView(ctx);
+  if (mcpModule) ctx.mcp = mcpModule.createMcp(ctx);
   const extraPanels = [diagnosticsModule, testsuiteModule].flatMap((m) => (m?.projectPanels ? m.projectPanels(ctx) : []));
   if (extraPanels.length) ctx.extraPanels = extraPanels;
   if (connectionModule) {
@@ -316,6 +319,7 @@ async function start(spec, settings, preloaded = null) {
   if (ctx.config.api.transport === 'http' && ctx.config.api.projects?.history) ctx.projectUndo = createProjectUndo(ctx);
   ctx.deviceUndo = createDeviceUndo(ctx);
   ctx.findKey = createFindKey();
+  ctx.settingsKey = createSettingsKey();
   if (window.__OPENKNX_TEST__) window.__openknx.ctx = ctx;
   $('#reset-values').addEventListener('click', () => ctx.resetValues(ctx.mainState?.() ?? ctx.S));
   $('#recalc-values')?.addEventListener('click', () => ctx.recalcValues(ctx.mainState?.() ?? ctx.S));

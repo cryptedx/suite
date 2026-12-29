@@ -14,6 +14,7 @@ import { lcConfigAppCode, lcConfigAppScratch, LC_APP_MARKS, LC_APP_LCMODE, LC_AP
 import { mappedTableSize, overlayParamBits } from '../../shared/core/load-overwrite.js';
 import { SYSTEM_B_OBJECT_INDEX } from '../../shared/core/load-writes.js';
 import { procedureSteps } from './procedure-log.js';
+import { isTunnelAddressStep, tunnelIasOf } from './ip-router-steps.js';
 import { propertyExtOf, secureBcu1Mask } from '../../shared/core/property-ext.js';
 export { propertyExtOf, secureBcu1Mask };
 
@@ -938,7 +939,7 @@ function reportProcedure(c, emit, phase) {
 }
 
 export async function runProcedure(steps, session, options = {}) {
-  const { image = null, tables = null, values = {}, secure = false, signal = null, progress = () => {}, expect = {}, wayApdu = null, differential = true, verifyMode = 'auto', authorize = 'auto', beforeConnect = null, m112ControlLength = null, lsmVia = 'auto', sleep = defaultSleep, part = null, readDiff = false, loadedImage = null, prefer = null, toFull = null, tablePolicy = null, standardCheck = false } = options;
+  const { image = null, tables = null, values = {}, secure = false, signal = null, progress = () => {}, expect = {}, wayApdu = null, differential = true, verifyMode = 'auto', authorize = 'auto', beforeConnect = null, m112ControlLength = null, lsmVia = 'auto', sleep = defaultSleep, part = null, readDiff = false, loadedImage = null, prefer = null, toFull = null, tablePolicy = null, standardCheck = false, exact = false } = options;
   const T = { ...RUN_TIMING, ...(options.timing ?? {}) };
   const propertyTypes = expect.propertyTypes ?? null;
   const sec = expect.secure ? options.secureRun ?? null : null;
@@ -951,7 +952,7 @@ export async function runProcedure(steps, session, options = {}) {
   const expectMask = maskNumber(expect.mask);
   const wait = (ms) => sleep(Math.max(0, Math.round(ms * T.factor)), c.signal);
   const c = {
-    session, T, wait, signal, plan, tables, beforeConnect: typeof beforeConnect === 'function' ? beforeConnect : null, assocFormat: null, assocAsked: false, values, m112ControlLength, lsmVia, verifyAuto: verifyMode !== false, memExt: expect.memoryExt === true, part, readDiff: readDiff === true, loadedImage, prefer, toFull: part && !prefer && typeof toFull === 'function' ? toFull : null, standardCheck: standardCheck === true, tableSkip: new Set(tablePolicy?.skipUnchanged ?? []), bridgeGaps: tablePolicy?.bridgeGaps === true, tableDelta: [...(tablePolicy?.delta ?? [])], toFullDone: false, fullRewritten: new Set(), planArgs, preferState: null, work: null, workBase: 0, workRatio: 0, inner: 0, family: null, mask: null, way: null,
+    session, T, wait, signal, plan, tables, beforeConnect: typeof beforeConnect === 'function' ? beforeConnect : null, assocFormat: null, assocAsked: false, values, m112ControlLength, lsmVia, verifyAuto: verifyMode !== false, memExt: expect.memoryExt === true, part, readDiff: readDiff === true, loadedImage, prefer, toFull: part && !prefer && typeof toFull === 'function' ? toFull : null, standardCheck: standardCheck === true, exact: exact === true, tableSkip: new Set(tablePolicy?.skipUnchanged ?? []), bridgeGaps: tablePolicy?.bridgeGaps === true, tableDelta: [...(tablePolicy?.delta ?? [])], toFullDone: false, fullRewritten: new Set(), planArgs, preferState: null, work: null, workBase: 0, workRatio: 0, inner: 0, family: null, mask: null, way: null,
     vars: { EnableSegmentWrite: plan.autoSegmentWrite },
     located: new Map(), objCache: newObjectCache(), preLocated: false, extDesc: new Map(), pdtCache: new Map(), propTypes: propertyTypes, propExt: expect.propertyExt === true, errorMap: [], diffObjects: new Set(), saved: new Map(), mcbBefore: new Map(), mcbPre: new Map(), mcbStamp: new Map(), koBase: new Map(), koRewritten: new Set(), koObjects: koDiffObjects(planned, tablePolicy?.delta), stampObjects: stampDiffObjects(planned, !!prefer), baseSame: new Map(), fillObjects: new Set(), written: new Map(), touched: new Set(), preStamp: new Map(), allocMode: new Map(), unchanged: new Set(), unchangedRewritten: new Set(),
     sec, apduRetryPossible: options.apduRetryPossible !== false, deviceApdu: options.deviceApdu ?? null, apduDevice: null, apduAssumed: null, images: [], ignored: [], issues: [...plan.issues], bytes: 0, wrote: false, unloaded: false, lsmSeen: new Map(), completedLsm: new Set(), restarted: false, executed: 0, skipped: 0, current: null,
@@ -1041,6 +1042,7 @@ export async function runProcedure(steps, session, options = {}) {
         handled.deviceUnloaded = c.unloaded && deviceIsUnloaded(c);
         handled.lsmUnloaded = lsmUnloadedOf(c);
         handled.restarted = c.restarted === true;
+        if (c.tunnelIas) handled.tunnelIas = c.tunnelIas;
         handled.issues = c.issues;
         throw handled;
       }
@@ -2252,6 +2254,7 @@ const HANDLERS = {
   },
   async WriteProp(c, e0) {
     if (e0.secureStep) return writeSecureTable(c, e0, fail);
+    if (isTunnelAddressStep(e0.step)) c.tunnelIas = tunnelIasOf(e0.step);
     const elem = e0.locate && !c.propTypes ? null : await runtimeElementSize(c, e0, true);
     const e = elem ? recomputeProperty(c, e0, elem) : runtimeProperty(c, e0);
     if (!e) { c.issues.push({ code: 'writePropNoImage', index: e0.index, object: objectKey(e0.step), pid: e0.step.PropId }); return; }
@@ -3044,6 +3047,7 @@ async function switchPartialToFull(c) {
   }
   if (hit === null && c.standardCheck) hit = standardMismatch(c);
   if (hit === null) return;
+  if (c.exact) fail('partialNotPossible', { object: hit });
   let alt;
   let args;
   try {

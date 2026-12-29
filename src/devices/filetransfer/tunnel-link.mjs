@@ -79,11 +79,12 @@ async function openTunnelLinkOne({ target, createSocket = (o) => dgram.createSoc
   });
   const needAccess = async () => {
     const access = (await secureAccess?.resolve(target)) ?? null;
-    if (!access) throw new TunnelError('secureNoAccess');
+    if (!access) throw Object.assign(new TunnelError('secureNoAccess'), target.tunnelUser && { params: { tunnelUser: target.tunnelUser } });
     return access;
   };
-  if (udpOnly && (target.secured || securedKeys.has(target.key))) throw new TunnelError('secureNeedsTcp');
-  if (target.secured) return viaSecure(await needAccess());
+  const secured = target.secured || !!target.tunnelUser;
+  if (udpOnly && (secured || securedKeys.has(target.key))) throw new TunnelError('secureNeedsTcp');
+  if (secured) return viaSecure(await needAccess());
   if (securedKeys.has(target.key)) {
     const access = (await secureAccess?.resolve(target)) ?? null;
     if (access) return viaSecure(access);

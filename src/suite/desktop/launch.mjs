@@ -3,14 +3,13 @@ import { N_, createI18n } from '../../shared/core/i18n.js';
 import { desktopPlace } from '../../shared/desktop-kit/runtime.mjs';
 import { dataNewerText } from '../../shared/desktop-kit/data-newer.mjs';
 import { titleWithVersion } from '../../shared/desktop-kit/window-title.mjs';
-import { PORTS } from '../../shared/core/ports.js';
 import { appTitle as devicesTitle, dialogLang, chosenLanguage } from '../../devices/desktop/launch.mjs';
 import { TOOL_WINDOWS, WINDOW_NAMES } from './routing.mjs';
 
-export const APP_NAME = 'OpenKNX Suite';
+export const APP_NAME = 'OpenKNX Suite Nightly';
 export const LOG_NAME = 'suite.log';
-export const APP_ID = 'org.openknx.suite';
-export const SUITE_PORT = PORTS.suite;
+export const APP_ID = 'me.11bit.openknx-suite-nightly';
+export const SUITE_PORT = 6570; // Nightly: nicht PORTS.suite, damit beide Apps nebeneinander laufen
 
 export function suitePaths(env = process.env, platform = process.platform, home, argv = process.argv) {
   const p = desktopPlace({ program: 'suite', logName: LOG_NAME }, { env, platform, argv, ...(home ? { home } : {}) });

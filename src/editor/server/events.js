@@ -4,6 +4,7 @@ export function createEvents({ boot, dev = false, pingMs = 20000 } = {}) {
   let closed = false;
   let timer = null;
   let rev = 0;
+  const changes = new Map(); // je Projekt die Nummer der letzten Änderung, die nicht aus dem Fenster kam
 
   const ping = () => { for (const res of clients) res.write(': ping\n\n'); };
   const startTimer = () => {
@@ -25,6 +26,7 @@ export function createEvents({ boot, dev = false, pingMs = 20000 } = {}) {
       });
       res.flushHeaders();
       res.write(frame('hello', { boot, dev: !!dev, rev }));
+      for (const [prj, n] of changes) res.write(frame('projectChanged', { prj, n }));
       clients.add(res);
       startTimer();
       res.on('close', () => {
@@ -36,6 +38,10 @@ export function createEvents({ boot, dev = false, pingMs = 20000 } = {}) {
       if (type === 'reload') rev++;
       const text = frame(type, data);
       for (const res of clients) res.write(text);
+    },
+    projectChanged(prj) {
+      changes.set(prj, (changes.get(prj) ?? 0) + 1);
+      this.send('projectChanged', { prj, n: changes.get(prj) });
     },
     closeAll() {
       closed = true;

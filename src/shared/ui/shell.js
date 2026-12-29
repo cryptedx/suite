@@ -108,6 +108,8 @@ export function createShell(ctx) {
     const diagHost = $('#diagnostics');
     if (diagHost) diagHost.hidden = !(ctx.diagnostics && vr?.view === 'diagnostics');
     ctx.diagnostics?.showTools?.(vr?.view === 'diagnostics');
+    const mcpHost = $('#mcp');
+    if (mcpHost) mcpHost.hidden = !(ctx.mcp && vr?.view === 'mcp');
     const startHost = $('#start');
     if (startHost) startHost.hidden = !isStart();
     const bar = $('.shell-toolbar');
@@ -116,6 +118,7 @@ export function createShell(ctx) {
     if (ctx.routeProjects && /^#\/prj(\/|$)/.test(location.hash)) { await ctx.routeProjects(location.hash); return; }
     if (vr?.view === 'settings') { showSettings(vr.key); return; }
     if (ctx.diagnostics && vr?.view === 'diagnostics') { showDiagnostics(vr.key, vr.param); return; }
+    if (ctx.mcp && vr?.view === 'mcp') { showMcp(vr.key, vr.param); return; }
     const m = /^#\/p\/([0-9a-f]+)(?:\/(.*))?$/.exec(location.hash);
     if (!m) { showCatalog(); return; }
     const entry = ctx.catalog.productEntry(m[1]);
@@ -245,7 +248,7 @@ export function createShell(ctx) {
     if (ctx.view === 'device' && !ctx.S.prj && gone.has(ctx.S.pid)) { replaceHash(homeHash); route(); } else renderTabs();
   }
 
-  const VIEW_HOSTS = { catalog: '#catalog', device: '#device', settings: '#settings', diagnostics: '#diagnostics', start: '#start', projects: '#projects', project: '#project' };
+  const VIEW_HOSTS = { catalog: '#catalog', device: '#device', settings: '#settings', diagnostics: '#diagnostics', mcp: '#mcp', start: '#start', projects: '#projects', project: '#project' };
   function viewsOfHash(hash) {
     const vr = parseViewHash(hash);
     if (vr) return [vr.view];
@@ -298,7 +301,8 @@ export function createShell(ctx) {
     const start = startView ? tab({ key: 'start', icon: 'home-outline', title: t('Start'), active: free && ctx.view === 'start', cls: 'is-home', onClick: () => { location.hash = '#/start'; } }) : null;
     const home = projects ? tab({ key: 'projects', icon: 'home-outline', title: t('Projekte'), active: free && ctx.view === 'projects', cls: 'is-home', onClick: () => { location.hash = '#/prj'; } }) : null;
     const catalog = tab({ key: 'catalog', icon: 'book-open-page-variant-outline', title: t('Katalog'), active: free && ctx.view === 'catalog', cls: editorHome ? 'is-catalog' : '', onClick: () => { location.hash = '#/'; } });
-    const fixedLeft = [...(start ? [start] : []), ...(home ? [home] : []), ...(editorHome ? [] : [catalog])];
+    const mcp = ctx.mcp?.tab(tab) ?? null;
+    const fixedLeft = [...(start ? [start] : []), ...(home ? [home] : []), ...(mcp ? [mcp] : []), ...(editorHome ? [] : [catalog])];
     const list = [
       ...(ctx.projectTabs?.(tab) ?? []),
       ...own.map((d) => {
@@ -394,6 +398,23 @@ export function createShell(ctx) {
     renderDiagnosticsContext();
     renderTabs();
     ctx.renderProps();
+  }
+
+  function showMcp(key, param) {
+    ctx.view = 'mcp';
+    let host = $('#mcp');
+    if (!host) { host = el('section', 'mcp-host', { id: 'mcp' }); $('.shell-main').append(host); }
+    host.hidden = false;
+    $('#device').hidden = true;
+    $('#catalog').hidden = true;
+    showDeviceTools(false);
+    $('#toolbar-context').textContent = t('MCP');
+    showToolbarContext();
+    document.title = `${ctx.config.name} – ${t('MCP')}`;
+    ctx.layoutProject?.();
+    renderTabs();
+    ctx.renderProps();
+    ctx.mcp.render(host, key, param);
   }
 
   function showStart() {

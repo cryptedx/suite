@@ -1,5 +1,5 @@
 import { handle } from './kit.js';
-import { PROGRAM_FIELDS } from './projects-guard.js';
+import { changesProgram } from './projects-guard.js';
 
 export function deviceRoutes({ app, json, P, projects, busyGuard, guardDevice, aheadRun }) {
   app.get(`${P}/:prj/devices`, handle((req, res) => res.json(projects.listDevices(req.params.prj))));
@@ -9,7 +9,7 @@ export function deviceRoutes({ app, json, P, projects, busyGuard, guardDevice, a
     res.status(201).json(await aheadRun(req, wait, () => projects.addDevice(req.params.prj, body, { t: req.t, lang: req.uiLang })));
   }));
   app.get(`${P}/:prj/devices/:dev`, handle((req, res) => res.json(projects.getDevice(req.params.prj, req.params.dev))));
-  app.patch(`${P}/:prj/devices/:dev`, json, busyGuard((req) => { if (PROGRAM_FIELDS.some((k) => req.body && Object.hasOwn(req.body, k))) guardDevice(req.params.prj, req.params.dev); }), handle((req, res) => {
+  app.patch(`${P}/:prj/devices/:dev`, json, busyGuard((req) => { if (changesProgram(req.body, () => projects.getDevice(req.params.prj, req.params.dev).description)) guardDevice(req.params.prj, req.params.dev); }), handle((req, res) => {
     const dv = projects.updateDevice(req.params.prj, req.params.dev, req.body ?? {}, { t: req.t });
     res.json(req.body && Object.hasOwn(req.body, 'secureCommissioning') ? { ...dv, backboneKeyed: !!projects.backboneKeyOf(req.params.prj) } : dv);
   }));

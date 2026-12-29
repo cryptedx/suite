@@ -77,15 +77,15 @@ export function createLineScan({ bus, timing = {}, newId = () => crypto.randomBy
     }
   }
 
-  function start({ line, details = true, application = true, status = false, apdu = false, project = null, expect = null, page = null, job: wish = null } = {}) {
+  function start({ line, details = true, application = true, status = false, apdu = false, project = null, expect = null, page = null, job: wish = null, key = null, beforeRun = null } = {}) {
     const ln = parseLine(line);
     if (!ln) throw new LineScanError(400, 'invalid');
     const expected = (Array.isArray(expect) ? expect.slice(0, 256) : []).map((a) => parseAddress(a)).filter((ia) => ia !== null && (ia >> 8) === ln.id);
     if (busy()) throw new LineScanError(409, 'busy');
     const prj = typeof project === 'string' && project.length <= 200 ? project : '';
     const forIa = forTarget(null, fixedOf?.(prj || null) ?? null, multicastOf?.(prj || null) ?? null, prj || null);
-    const b = busOf(null, forIa);
-    const target = b.status(undefined, { forIa }).target;
+    const b = busOf(key, forIa);
+    const target = key ?? b.status(undefined, { forIa }).target;
     if (!target) throw new LineScanError(409, 'none');
     const meta = { line: `${ln.b}.${ln.l}`, page: page === 'scan' || page === 'reconstruction' ? page : (application ? 'reconstruction' : 'scan'), application: !!application, status: !!status, apdu: !!apdu, startedAt: new Date().toISOString(), source: null, found: [], progModeDevices: [], failure: null };
     const job = jobs.start(({ progress, signal }) => logged({ id: job.id, kind: 'line-scan', device: meta.line, project: prj || null, page: meta.page, application: application ? 1 : 0, status: status ? 1 : 0 }, () => body(progress, signal)), wish ?? {});
@@ -93,8 +93,9 @@ export function createLineScan({ bus, timing = {}, newId = () => crypto.randomBy
       let lease = null;
       let guard = null;
       try {
-        lease = await b.acquire({ forIa, signal });
+        lease = await b.acquire({ ...(key && { key }), forIa, signal });
         const opened = await openToolLink(b, { reserved, signal, project: prj || null });
+        beforeRun?.();
         let link = opened.link;
         meta.source = opened.source;
         guard = guardLink(link, signal);

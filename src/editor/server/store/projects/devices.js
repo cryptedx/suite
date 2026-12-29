@@ -14,6 +14,7 @@ import { applyIpConfig, isIPv4 } from '../../../../shared/core/ip-config.js';
 import { restoreOverlay, VALUES_SCHEMA } from '../../../../shared/core/logic.js';
 import { sharedInitialValues } from '../../../../shared/core/initial-values.js';
 import { activeComRefsKey, comRelevantKey, comRelevantRefs } from '../../../core/device-tables.js';
+import { tunnelTableFrom0 } from '../../../core/ip-secure-steps.js';
 import { instanceModelFor, ModelDeferred, onDropMemory } from './derive.js';
 import { catalogItemRefs, deviceProduct, hardware2ProgramMedia, hardwareFlagsOfProduct, hardwareItemFor, hardwareProducts, manufacturerName } from '../../../../shared/core/meta.js';
 import { COMPLETION_DEFAULT } from '../../../../shared/core/project-info.js';
@@ -481,8 +482,10 @@ export function createDevices(ctx) {
   function applyTexts(prj, d, { n, text, cm, hints, st }) {
     if (n !== undefined && n !== (d.name ?? '') && d.loaded?.config && ipCapable(prj, d) && toolIpConfig(prj, d)) resetMediumConfig(d, 'deviceName');
     if (n !== undefined) d.name = n;
+    const from0 = tunnelTableFrom0(d);
     if (text === '') delete d.description;
     else if (text !== undefined) d.description = text;
+    if (tunnelTableFrom0(d) !== from0) resetMediumConfig(d, 'tunnelTable');
     if (cm !== undefined) d.comment = cm;
     if (hints !== undefined) d.installationHints = hints;
     if (st === COMPLETION_DEFAULT) delete d.status;

@@ -59,10 +59,10 @@ export function createEditLock(ctx) {
   }
   const closedFor = (prj, win) => !!win && !!closedWins.get(prj)?.has(win);
   function dropEdit(prj) { editLocks.delete(prj); ctx.historyDrop?.(prj); }
-  function guardEdit(prj, win) {
+  function guardEdit(prj, win, { touch = true } = {}) {
     const h = editLocks.get(prj);
     if (!h) return;
-    if (win && h.win === win) { h.seen = now(); return; }
+    if (win && h.win === win) { if (touch) h.seen = now(); return; }
     throw locked(h, prj);
   }
   const isHolderOrFree = (prj, win) => { const h = editLocks.get(prj); return !h || (!!win && h.win === win); };

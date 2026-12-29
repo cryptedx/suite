@@ -10,7 +10,8 @@ export function accessChain(list) {
     const at = seen.get(idOf(a));
     if (at === undefined) { seen.set(idOf(a), out.length); out.push(a); continue; }
     const tunnels = [...new Set([...(out[at].tunnels ?? []), ...(a.tunnels ?? [])])];
-    out[at] = { ...out[at], ...(tunnels.length && { tunnels }), ...(a.entered && { entered: true }) };
+    const seats = [...(out[at].seats ?? []), ...(a.seats ?? [])];
+    out[at] = { ...out[at], ...(tunnels.length && { tunnels }), ...(seats.length && { seats }), ...(a.entered && { entered: true }), ...(a.reserved && { reserved: true }) };
   }
   if (!out.length) return null;
   const { alternatives: _a, ...first } = out[0];
@@ -18,6 +19,11 @@ export function accessChain(list) {
 }
 
 export const accessList = (first) => (first ? [first, ...(first.alternatives ?? [])] : []);
+
+export function withoutReserved(list) {
+  const reserved = list.filter((a) => a.reserved);
+  return reserved.length ? list.filter((a) => !reserved.some((x) => x.user === a.user || x.password === a.password)) : list;
+}
 
 export const CLOSE_WAIT_MS = 500;
 export const closeSecure = (socket) => new Promise((resolve) => {
@@ -50,7 +56,7 @@ export async function tryAccesses(first, open, { stopped = () => null, occupancy
   const checkStop = () => { const e = stopped(); if (e) throw e; };
   try {
     checkStop();
-    try { slots = (await occupancy?.()) ?? null; } catch { slots = null; }
+    try { slots = first.fixedTunnel ? null : (await occupancy?.()) ?? null; } catch { slots = null; }
     if (slots) rest = rest.map((x) => [rankOf(x, slots), x]).sort((x, y) => x[0] - y[0]).map(([, x]) => x);
     while (rest.length) {
       const a = rest.shift();
@@ -71,7 +77,8 @@ export async function tryAccesses(first, open, { stopped = () => null, occupancy
     }
     checkStop();
     if (busyError) {
-      const info = busyInfo(busy, slots);
+      const info = first.fixedTunnel ? { users: [first.user], fixedTunnel: true } : busyInfo(busy, slots);
+      if (first.reservedTunnels) info.noAccess = info.noAccess?.filter((x) => !first.reservedTunnels.includes(x));
       busyError.params = { ...(busyError.params ?? {}), ...info };
       if (info.noAccess?.length) first.askMore?.({ users: info.users, free: info.noAccess, wrong: wrong.some((a) => a.entered) });
       throw busyError;

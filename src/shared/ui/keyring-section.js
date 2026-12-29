@@ -274,7 +274,7 @@ export function renderKeyringSection(ctx, { sectionHead }) {
     const focus = captureFocus();
     const { done, changed } = await entryDialog({
       title: t('Backbone Key setzen'), okLabel: t('Übernehmen'), icon: 'shield-key-outline',
-      fields: (last) => [{ key: 'key', label: t('Backbone Key (32 Hex-Zeichen)'), value: last?.key ?? '', required: true, hex: 16 }],
+      fields: (last) => [{ key: 'key', label: t('Backbone Key (32 Hex-Zeichen)'), value: last?.key ?? '', required: true, hex: 16, secret: true }],
       note: st.s?.backbone ? t('Der vorhandene Backbone Key wird ersetzt.') : '',
       validate: (v) => (parseBackboneKey(v.key) ? '' : t('Der Backbone Key ist ungültig (32 Hexadezimalzeichen oder 16 Byte).')),
       action: (v) => api().setBackbone(parseBackboneKey(v.key)),

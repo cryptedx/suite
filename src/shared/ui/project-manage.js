@@ -17,6 +17,7 @@ import { noteGone } from '../core/nearest-node.js';
 import { N_ } from '../core/i18n.js';
 import { projectOp, stepLabel as L } from './project-step.js';
 import { redrawPropsAfterSave } from './deferred-redraw.js';
+import { forgetTouchId } from './touch-id.js';
 
 const STEP_PROJECT_NAME = N_('Projekt umbenannt');
 const STEP_PROJECT_DESCRIPTION = N_('Projektbeschreibung geändert');
@@ -68,7 +69,9 @@ export function createProjectManage(sh) {
     ensureHome();
     let cur = P.projects.find((x) => x.id === id) ?? P.open.find((x) => x.id === id);
     if (!cur) { try { cur = (await api.projects.list()).find((x) => x.id === id); } catch { cur = null; } }
-    return P.transfer.unlockProject({ id, name: cur?.name ?? id, unlockOnly: !!info?.unlockOnly });
+    const done = await P.transfer.unlockProject({ id, name: cur?.name ?? id, unlockOnly: !!info?.unlockOnly });
+    if (done) await sh.editSession?.renew(id);
+    return done;
   }
 
   async function unlockFromHome(id) {
@@ -570,6 +573,7 @@ export function createProjectManage(sh) {
     await dropDeviceTabs(id, null, { forget: false });
     try {
       await api.projects.remove(id);
+      forgetTouchId(id);
       forgetHistory(id);
       P.open = P.open.filter((o) => o.id !== id);
       P.unrestored = (P.unrestored ?? []).filter((x) => x !== id);

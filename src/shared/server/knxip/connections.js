@@ -24,6 +24,8 @@ const ACTIVE_RE = /^(tunnel:[0-9.]{7,15}:\d{1,5}|routing:[^\0\r\n]{1,200})$/;
 export const PROTOCOLS = ['auto', 'udp', 'tcp'];
 export const MONITOR_ID_RE = /^[a-z0-9-]{1,24}$/;
 export const validId = (id) => typeof id === 'string' && MONITOR_ID_RE.test(id) && !Object.prototype.hasOwnProperty.call(Object.prototype, id);
+// Fest gewählter Tunnel als Benutzer der gesicherten Schnittstelle; Benutzer 1 ist die Verwaltung
+export const validTunnelUser = (v) => Number.isInteger(v) && v >= 2 && v <= 127;
 const LOCK_STALE_MS = 10000;
 const validKey = (k) => typeof k === 'string' && ACTIVE_RE.test(k);
 const validMonitorKey = (k) => validKey(k) || usbIdOf(k) !== null;
@@ -65,7 +67,7 @@ function monitorsOf(m) {
 }
 
 const clean = (list) => list.filter((c) => c && typeof c.id === 'string' && typeof c.name === 'string' && typeof c.ip === 'string' && Number.isInteger(c.port))
-  .map(({ id, name, ip, port, nat, protocol }) => ({ id, name, ip, port, nat: nat === true, protocol: PROTOCOLS.includes(protocol) ? protocol : 'auto' }));
+  .map(({ id, name, ip, port, nat, protocol, tunnel }) => ({ id, name, ip, port, nat: nat === true, protocol: PROTOCOLS.includes(protocol) ? protocol : 'auto', ...(validTunnelUser(tunnel) && { tunnel }) }));
 
 export function checkConnection(input) {
   const body = input && typeof input === 'object' ? input : {};
@@ -79,7 +81,9 @@ export function checkConnection(input) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new ConnectionError(400, 'Ungültiger Port: {detail}', { code: 'port' }, { detail: String(body.port) });
   if (body.nat !== undefined && typeof body.nat !== 'boolean') throw new ConnectionError(400, 'Ungültige Angabe „nat“.', { code: 'nat' });
   if (body.protocol !== undefined && !PROTOCOLS.includes(body.protocol)) throw new ConnectionError(400, 'Ungültige Angabe „protocol“.', { code: 'protocol' });
-  return { name, ip: ipText, port, nat: body.nat === true, protocol: body.protocol ?? 'auto' };
+  const tunnel = body.tunnel ?? null;
+  if (tunnel !== null && !validTunnelUser(tunnel)) throw new ConnectionError(400, 'Ungültige Angabe „tunnel“.', { code: 'tunnel' });
+  return { name, ip: ipText, port, nat: body.nat === true, protocol: body.protocol ?? 'auto', ...(tunnel !== null && { tunnel }) };
 }
 
 export function createConnectionStore({ file, bak, dataDir, legacyFile = null, legacyBak = null, rename = fs.renameSync, lockStaleMs = LOCK_STALE_MS, lockWaitMs = lockStaleMs + 1000 }) {
@@ -157,6 +161,7 @@ export function createConnectionStore({ file, bak, dataDir, legacyFile = null, l
 
   const list = () => load().connections;
   const getActive = () => load().active;
+  const tunnelOf = (key) => load().connections.find((c) => `tunnel:${c.ip}:${c.port}` === key)?.tunnel ?? null;
 
   function add(input) {
     const c = checkConnection(input);
@@ -271,5 +276,5 @@ export function createConnectionStore({ file, bak, dataDir, legacyFile = null, l
     return () => { stopped = true; clearTimeout(timer); clearInterval(poll); try { watcher?.close(); } catch { } };
   }
 
-  return { list, add, update, remove, getActive, setActive, getMonitorChoice, setMonitorChoice, removeMonitorChoice, apduMax, setApduMax, routingOwn, setRoutingOwn, wayCap: () => wayCapOf({ apduMax: apduMax() }), snapshot, watch };
+  return { list, tunnelOf, add, update, remove, getActive, setActive, getMonitorChoice, setMonitorChoice, removeMonitorChoice, apduMax, setApduMax, routingOwn, setRoutingOwn, wayCap: () => wayCapOf({ apduMax: apduMax() }), snapshot, watch };
 }

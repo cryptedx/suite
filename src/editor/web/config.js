@@ -5,6 +5,7 @@ export const config = {
   view: 'server',
   features: { wipeData: false, persistStorage: false, projects: true, diagnostics: true, onlineCatalog: true, makerIcons: true, serverEvents: true, welcome: true, extensionSettings: true, login: true },
   modules: { diagnostics: () => import('../ui/diagnostics-view.js'), connectionSelect: () => import('../../shared/ui/connection-select.js'),
+    mcp: () => import('../ui/mcp/index.js'),
     onlineBridge: () => import('../ui/online-bridge.js'),
     backboneConnection: () => import('../ui/backbone-connection-live.js'),
     welcome: () => import('../ui/welcome-dialog.js'),

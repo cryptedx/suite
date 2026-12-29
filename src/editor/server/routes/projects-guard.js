@@ -1,3 +1,4 @@
+import { tunnelMark } from '../../core/ip-secure-steps.js';
 import { StoreError, ID_RE } from '../store/projects.js';
 import { parseStepHeader } from '../store/projects/history.js';
 import { N_ } from '../../../shared/core/i18n.js';
@@ -65,6 +66,8 @@ const aborted = (req, res) => res?.destroyed === true || req.socket?.destroyed =
 export const projectExportingError = () => new StoreError(409, 'Das Projekt wird gerade exportiert – es lässt sich danach wieder öffnen und bearbeiten.', { code: 'projectExporting' });
 export const deviceBusyError = () => new StoreError(409, 'Das Gerät wird gerade programmiert – es lässt sich danach wieder bearbeiten.', { code: 'deviceBusy' });
 export const PROGRAM_FIELDS = ['address', 'index', 'line', 'serialNumber', 'item', 'productRef', 'ipConfig', 'secureCommissioning', 'secureTunneling', 'ipSecurity', 'assignedIp', 'unicastBroadcastBlocking', 'rfRetransmitter'];
+export const changesProgram = (body, description) => PROGRAM_FIELDS.some((k) => body && Object.hasOwn(body, k))
+  || (typeof body?.description === 'string' && tunnelMark(body.description) !== tunnelMark(description()));
 const AHEAD_ROUTES = [
   ['PUT', /^\/devices\/[^/]+\/state\/?$/i],
   ['POST', /^\/devices\/?$/i],
@@ -140,7 +143,7 @@ export function projectGuards({ app, projects, deviceBusy, exportLock }) {
       res.on('finish', done);
       res.on('close', done);
       if (exportLock?.active(prj)) return sendError(req, res, projectExportingError());
-      try { projects.guardEdit(prj, windowOf(req)); } catch (e) {
+      try { projects.guardEdit(prj, windowOf(req), { touch: !req.forWindow }); } catch (e) {
         if (e?.extra?.code === 'editLocked' && req.method === 'POST' && /^\/upgrade-(schema|ets6)$/.test(sub)) {
           return sendError(req, res, new StoreError(409, N_('Das Projekt wird in einem anderen Fenster bearbeitet – dort muss es zuerst geschlossen werden, bevor das Schema angehoben werden kann.'), { code: 'upgradeEditLocked', prj }));
         }
@@ -169,7 +172,7 @@ export function projectGuards({ app, projects, deviceBusy, exportLock }) {
     if (projects.lockState(prj).locked) projects.getProject(prj);
     if ((projects.aheadEpoch?.(prj) ?? 0) !== epoch) throw projectReplacedError();
     if (exportLock?.active(prj)) throw projectExportingError();
-    projects.guardEdit(prj, windowOf(req));
+    projects.guardEdit(prj, windowOf(req), { touch: !req.forWindow });
     const base = `${P}/${prj}`.toLowerCase();
     const busyDev = DEVICE_BUSY_RE.exec(req.path.slice(base.length))?.[1];
     if (busyDev && deviceBusy?.(prj, decodeURIComponent(busyDev))) throw deviceBusyError();

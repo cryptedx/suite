@@ -2,16 +2,17 @@ import fs from 'node:fs';
 import { createServer } from './app.js';
 import { runApp, aboutOf, settleJobs } from './start.js';
 import { isOnlineCapCall } from './online-cap-path.js';
+import { isClaudeCall } from './claude/signature.js';
 import { systemUsb } from './usb/system-usb.mjs';
 import { gatewaySecretError } from '../../shared/server/access/gateway.js';
 
-export function createEditorHandler({ dataDir, ui = { kind: 'none' }, gatewaySecret, passwordByGateway = true, password = '', throttle = true, publicPort = null, allowedHosts = [], masterFetch = globalThis.fetch, calcSpawn, probeWorker, usb = null, version, buildTime, shownVersion, dev = false, name = 'OpenKNX Editor', log = console.log, extra = {} } = {}) {
+export function createEditorHandler({ dataDir, ui = { kind: 'none' }, gatewaySecret, passwordByGateway = true, password = '', throttle = true, publicPort = null, allowedHosts = [], masterFetch = globalThis.fetch, calcSpawn, probeWorker, usb = null, version, buildTime, shownVersion, dev = false, name = 'OpenKNX Editor', log = console.log, claudeKey = null, extra = {} } = {}) {
   if (!dataDir) throw new Error('createEditorHandler: dataDir fehlt');
   const bad = gatewaySecretError(gatewaySecret);
   if (bad) throw Object.assign(new Error(bad), { code: 'GATEWAY_CONFIG' });
   fs.mkdirSync(dataDir, { recursive: true });
   const app = createServer({
-    ...extra, dataDir, ui, dev, log, allowedHosts, masterFetch, calcSpawn, usb: usb === 'system' ? systemUsb() : usb, ...(probeWorker && { probeWorker }),
+    ...extra, dataDir, ui, dev, log, allowedHosts, masterFetch, claudeKey, calcSpawn, usb: usb === 'system' ? systemUsb() : usb, ...(probeWorker && { probeWorker }),
     behindGateway: true, publicPort, gatewaySecret, passwordByGateway, password: passwordByGateway ? '' : password, throttle,
     about: aboutOf({ version, buildTime, dev, shownVersion }),
   });
@@ -36,7 +37,7 @@ export function createEditorHandler({ dataDir, ui = { kind: 'none' }, gatewaySec
     return closing;
   };
 
-  return { app, handler, ownAuth: isOnlineCapCall, start, close, ready: () => Boolean(running) && !closing };
+  return { app, handler, ownAuth: (req) => isOnlineCapCall(req) || (!!claudeKey && isClaudeCall(req)), start, close, ready: () => Boolean(running) && !closing };
 }
 
 async function closeUnstarted(app) {

@@ -144,6 +144,7 @@ export const CFG_RESET_CAUSES = Object.freeze({
   lineChange: true,
   tunnelPassword: true,
   secureTunneling: true,
+  tunnelTable: true,
   managementPassword: true,
   authenticationCode: true,
   deviceName: true,

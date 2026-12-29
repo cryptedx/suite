@@ -13,6 +13,7 @@ import { secureRoutes } from './projects-secure.js';
 import { deviceDataRoutes } from './projects-device-data.js';
 import { fileRoutes } from './projects-files.js';
 import { addinDataRoutes } from './projects-addin-data.js';
+import { claudeRoutes } from './claude.js';
 
 export function projectRoutes(app, { historyBusy, deviceBusy, projectBusy, lastValues, projects, catalog, upload, diskUpload, exportFiles, serverId, importJobs, passwordJobs, restoreJobs, upgradeJobs, sourceJobs, exportJobs, prepareJobs, appCheckJobs, appChangeJobs, imports, dataDir, authNow, about }) {
   const json = express.json({ limit: '20mb', type: 'application/json' });
@@ -22,5 +23,5 @@ export function projectRoutes(app, { historyBusy, deviceBusy, projectBusy, lastV
   const startOut = (jobs, fn, opts) => projects.historyExit(() => jobs.start(fn, opts));
   const { busyGuard, guardDevice, guardGroup, writesRunning, aheadRun } = projectGuards({ app, projects, deviceBusy, exportLock });
   const c = { app, json, P, projects, catalog, upload, diskUpload, exportFiles, serverId, lastValues, startOut, importJobs, passwordJobs, restoreJobs, upgradeJobs, sourceJobs, exportJobs, prepareJobs, appCheckJobs, appChangeJobs, imports, historyBusy, projectBusy, writesRunning, exportLock, dataDir, authNow, busyGuard, guardDevice, guardGroup, aheadRun, about };
-  for (const routes of [sessionRoutes, accessRoutes, backupRoutes, lifecycleRoutes, coreRoutes, deviceRoutes, structureRoutes, groupRoutes, secureRoutes, deviceDataRoutes, fileRoutes, addinDataRoutes]) routes(c);
+  for (const routes of [sessionRoutes, accessRoutes, backupRoutes, lifecycleRoutes, coreRoutes, deviceRoutes, structureRoutes, groupRoutes, secureRoutes, deviceDataRoutes, fileRoutes, addinDataRoutes, claudeRoutes]) routes(c);
 }

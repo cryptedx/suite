@@ -13,6 +13,7 @@ import { createSerialInput } from './serial-input.js';
 import { N_ } from '../core/i18n.js';
 import { assocSecureCell } from './secure-shield.js';
 import { createStrengthBar } from './password-strength-bar.js';
+import { createSecretField } from './secret-field.js';
 
 export const LINE_LABELS = {
   backbone: { name: N_('Backbone-Name'), medium: N_('Backbone-Medium') },
@@ -291,6 +292,7 @@ export function renderSettings(fields, onCommit, { frozen = false, focus: radioF
       const inp = sn ? sn.element : f.kind === 'textarea'
         ? el('textarea', `project-input is-multiline${f.tall ? ' is-tall' : ''}`, { id, rows: f.tall ? '10' : '4', spellcheck: 'false', ...NO_AUTOFILL })
         : el('input', 'project-input', { id, type: 'text', spellcheck: 'false', ...NO_AUTOFILL });
+      if (f.secret) inp.type = 'password';
       inp.value = f.value ?? '';
       if (f.maxLength) inp.maxLength = f.maxLength;
       if (f.placeholder) inp.placeholder = f.placeholder;
@@ -320,7 +322,7 @@ export function renderSettings(fields, onCommit, { frozen = false, focus: radioF
         b.disabled = !!a.disabled;
         b.addEventListener('click', () => a.onClick?.());
         box.append(el('div', 'project-field-action', {}, inp, b));
-      } else box.append(inp);
+      } else box.append(f.secret && !f.disabled ? createSecretField(inp, { label: f.label, onStatus: f.onStatus }) : inp);
       if (f.strength) box.append(createStrengthBar(inp));
     }
     form.append(box);

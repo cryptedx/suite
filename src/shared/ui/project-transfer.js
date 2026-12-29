@@ -10,6 +10,7 @@ import { t, tn, locale } from './i18n.js';
 import { N_ } from '../core/i18n.js';
 import { probeKnxproj, probeKnxprojId } from '../core/knxproj-container.js';
 import { messageBlocks } from './dialog.js';
+import { touchIdFor, touchIdForChange } from './touch-id.js';
 
 export const isKnxproj = (f) => /\.knxproj$/i.test(f?.name ?? '');
 const PASSWORD_CODES = new Set(['wrongPassword', 'passwordRequired']);
@@ -420,18 +421,21 @@ export function createProjectTransfer({ api, setStatus, ask, onImported, onOpen,
     return run;
   }
   async function unlockProjectRun(prj) {
+    const touch = await touchIdFor(prj);
     let error = '';
     for (;;) {
       const fields = [{ key: 'password', label: t('Projektpasswort'), type: 'password', required: true }];
       const note = prj.unlockOnly
         ? t('Das Projekt ist verschlüsselt gespeichert. Das Passwort wird nicht gespeichert; das Projekt bleibt entsperrt, bis es geschlossen oder der Server neu gestartet wird.')
         : t('Das Projekt ist verschlüsselt gespeichert. Das Passwort wird nicht gespeichert; es bleibt nur geöffnet, bis der Projekt-Reiter geschlossen wird.');
-      const v = await askForm({
+      const v = await touch.ask(askForm, {
         title: prj.unlockOnly ? t('Projekt „{name}“ entsperren', { name: prj.name }) : t('Projekt „{name}“ öffnen', { name: prj.name }), icon: 'lock-outline', okLabel: prj.unlockOnly ? t('Entsperren') : t('Öffnen'), fields, error, note,
       });
+      if (v === true) return true;
       if (!v) return false;
       try {
         await api.projects.unlock(prj.id, { password: v.password });
+        if (!(await touch.settle(v))) setStatus(t('Touch ID konnte nicht eingerichtet werden.'), 'hint');
         return true;
       } catch (e) {
         const code = e instanceof ApiError ? e.data?.code : null;
@@ -448,13 +452,14 @@ export function createProjectTransfer({ api, setStatus, ask, onImported, onOpen,
     try { return await changePasswordRun(prj, mode); } finally { running = false; }
   }
   async function changePasswordRun(prj, mode) {
+    const touch = await touchIdForChange(prj.id, mode);
     const title = mode === 'set' ? t('Passwort für Projekt „{name}“ festlegen', { name: prj.name })
       : mode === 'change' ? t('Passwort von Projekt „{name}“ ändern', { name: prj.name })
         : t('Passwort von Projekt „{name}“ entfernen', { name: prj.name });
     const note = mode === 'set'
       ? { text: t('Das Projekt wird verschlüsselt gespeichert und mit diesem Passwort exportiert. Das Passwort wird nicht gespeichert – ohne es lässt sich das Projekt nicht mehr öffnen.'), warn: true }
       : mode === 'change'
-        ? t('Das Projekt wird mit dem neuen Passwort neu verschlüsselt und damit exportiert. Das Passwort wird nicht gespeichert.')
+        ? touch.note ?? t('Das Projekt wird mit dem neuen Passwort neu verschlüsselt und damit exportiert. Das Passwort wird nicht gespeichert.')
         : { text: t('Das Projekt wird danach unverschlüsselt gespeichert und unverschlüsselt exportiert.'), warn: true };
     const stepList = [
       { id: 'check', label: N_('Passwort prüfen') },
@@ -497,6 +502,7 @@ export function createProjectTransfer({ api, setStatus, ask, onImported, onOpen,
         } catch (e) {
           const code = e instanceof ApiError ? e.data?.code : null;
           run.noteStep(e);
+          if (e instanceof ApiError && e.data?.committed === true) await touch.settle(v.next);
           if ((code === 'wrongPassword' || code === 'throttle') && !dlg.closed && !dlg.cancelled) {
             dlg.set('check', { state: 'error', text: e.message });
             error = e.message;
@@ -513,12 +519,14 @@ export function createProjectTransfer({ api, setStatus, ask, onImported, onOpen,
           await dlg.result;
           return false;
         }
+        const touchOk = await touch.settle(v.next);
         run.complete();
         dlg.finish(mode === 'set' ? t('Das Passwort wurde festgelegt.') : mode === 'change' ? t('Das Passwort wurde geändert.') : t('Das Passwort wurde entfernt.'));
         setStatus(mode === 'set' ? t('Passwort für Projekt „{name}“ festgelegt.', { name: prj.name })
           : mode === 'change' ? t('Passwort von Projekt „{name}“ geändert.', { name: prj.name })
             : t('Passwort von Projekt „{name}“ entfernt.', { name: prj.name }));
         await dlg.result;
+        if (!touchOk) setStatus(t('Touch ID konnte nicht eingerichtet werden.'), 'hint');
         return true;
       }
     } finally {

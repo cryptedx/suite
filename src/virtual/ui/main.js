@@ -1,4 +1,4 @@
-import { setUiLang, uiLang, t, createLogin, uiLangForLang, installRegionMark, installOverlayScrollbars, createTooltips, createVendorImages, linkSuiteHome, setLogoTooltip, createAppContextMenu, createLogoMenu, createLogout, createStatusNotify, ask, createReloadWatch, openDialogCount, wireStoreOffline, probeVia, N_, splashDone } from './bridge/editor-ui.mjs';
+import { setUiLang, uiLang, t, createLogin, uiLangForLang, installRegionMark, installOverlayScrollbars, createTooltips, createVendorImages, linkSuiteHome, setLogoTooltip, createAppContextMenu, createLogoMenu, createLogout, createStatusNotify, ask, createReloadWatch, openDialogCount, wireStoreOffline, probeVia, N_, splashDone, createSettingsKey } from './bridge/editor-ui.mjs';
 import en from '../i18n/en/virtual.js';
 import { createApi } from './api.js';
 import { createPlantStore } from './plant-store.js';
@@ -58,6 +58,7 @@ shell = createAppShell({
   langOverride: override,
   onSettings: (settings) => applyLang(settings.lang),
 });
+createSettingsKey();
 const reloadWatch = createReloadWatch({ guardKey: 'openknx.virtual.bootReload', busy: () => openDialogCount() > 0, reload: () => { try { api.auth.stash(); } catch { } location.reload(); } });
 store.on((ev) => {
   if (ev.kind === 'settings') applyLang(ev.settings.lang);

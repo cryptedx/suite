@@ -37,8 +37,8 @@ export { buildDate, buildStamp, builderArgs, zipNameFor, zipArtifact, toolEnv, t
 
 export function appPackage(main, version = main.version) {
   return {
-    name: 'openknx-suite',
-    productName: 'OpenKNX Suite',
+    name: 'openknx-suite-nightly',
+    productName: 'OpenKNX Suite Nightly',
     version,
     description: 'OpenKNX Suite – Editor, Gerätemanager und Virtual in einem Programm',
     author: 'OpenKNX',
@@ -237,9 +237,9 @@ export function assertStage(dir = STAGE, payload = PAYLOAD) {
 }
 
 export { wslPath, shQuote, nodeVersionOk, wslBuildScript, prereqProblems };
-export const macSteps = (input) => kitMacSteps({ appName: 'OpenKNX Suite', ...input });
+export const macSteps = (input) => kitMacSteps({ appName: 'OpenKNX Suite Nightly', ...input });
 const runLinuxBuilder = (args, env) => kitRunLinuxBuilder(args, env, { cwd: DESKTOP, nativeBin: bin('electron-builder'), cli: BUILDER_CLI, out: DESKTOP_WORK });
-const buildMacViaLinux = (stamp) => kitBuildMacViaLinux({ desktop: DESKTOP, out: buildOutDir(stamp), args: builderArgs(stamp), env: { OPENKNX_BUILD: stamp.version }, appName: 'OpenKNX Suite', cli: BUILDER_CLI });
+const buildMacViaLinux = (stamp) => kitBuildMacViaLinux({ desktop: DESKTOP, out: buildOutDir(stamp), args: builderArgs(stamp), env: { OPENKNX_BUILD: stamp.version }, appName: 'OpenKNX Suite Nightly', cli: BUILDER_CLI });
 
 function run(cmd, args, env = {}) {
   runTool(cmd, args, { cwd: DESKTOP, env });

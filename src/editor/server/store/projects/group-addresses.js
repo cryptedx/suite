@@ -16,6 +16,7 @@ const LENGTHS_MAX = 100;
 
 export function createGroupAddresses(ctx) {
   const { associationModels, appSecure, autoGroupKeys, busInterfaceRefs, historyLabel, dptBitsOf, readProject, readProjectShared, requireSchemaFeature, saveProject } = late(ctx, 'associationModels', 'appSecure', 'autoGroupKeys', 'busInterfaceRefs', 'historyLabel', 'dptBitsOf', 'readProject', 'readProjectShared', 'requireSchemaFeature', 'saveProject');
+  const { xmlParts } = late(ctx, 'xmlParts');
 
   function getGroupAddresses(prj) { return readProject(prj).groupAddresses; }
 
@@ -297,6 +298,20 @@ export function createGroupAddresses(ctx) {
     return node;
   }
 
+  // Name, Beschreibung und Datentyp mehrerer Gruppenadressen und Gruppen in einem Zug, ganz oder gar nicht. Prüft wie updateGroupAddress: Dortige Änderungen hier nachziehen.
+  function updateGroupAddressTexts(prj, changes) {
+    const p = readProject(prj);
+    if (gaStyleOf(p.groupAddresses) === 'Free') requireFreeMapped(p.groupAddresses);
+    for (const { id, name, description, dpt, mixedDpt } of changes) {
+      const { level, node } = findGaOr404(p, id);
+      if (level !== 'ga' && dpt !== undefined) throw new StoreError(400, 'Eine Gruppe hat keinen Datentyp.');
+      const f = { name: checkName(name, false), description: checkText(description), ...(level === 'ga' && gaFields(level, { dpt }, p)) };
+      if (level === 'ga') { requireDptFits(prj, p, id, f.dpt, node.dpt); requireMainConfirm(prj, p, id, f.dpt, node.dpt, mixedDpt); }
+      applyGaFields(node, f, level === 'ga');
+    }
+    saveProject(p);
+  }
+
   const effectiveSecurity = (tree) => {
     const out = new Map();
     walkGa(tree, (n, level, main, middle) => { if (level === 'ga') out.set(n.id, gaSecurity(n, [middle, main].filter(Boolean))); });
@@ -443,6 +458,17 @@ export function createGroupAddresses(ctx) {
     return runInUnit(ctx, prj, () => gaOpcInfo(readProjectShared(prj), associationModels(prj, { exact: true })));
   }
 
+  // Kommt die Gruppenadresse irgendwo in der Projektdatei vor, außer bei sich selbst? Dieselben Kennungen räumt cleanupRefs beim Löschen weg.
+  function groupAddressInXml(prj, id) {
+    const etsId = findGaOr404(readProjectShared(prj), id).node.ets?.id;
+    if (!etsId) return false;
+    const ids = new Set([etsId, etsId.slice(etsId.indexOf('_') + 1)]);
+    const refersTo = ([k, v]) => /RefId$|^(Links|Acknowledges)$/.test(k) && String(v).split(/\s+/).some((x) => ids.has(x));
+    const used = (n) => Object.entries(n.attrs ?? {}).some(refersTo) || (n.children ?? []).some(used);
+    const { files } = xmlParts(prj);
+    return files.installations.some((f) => used(files.tree(f.file)));
+  }
+
   function groupAddressReferences(prj, id) {
     const p = readProject(prj);
     const ids = new Set((Array.isArray(id) ? id : [id]).flatMap((x) => gaSubtreeIds(findGaOr404(p, x).node)));
@@ -582,5 +608,5 @@ export function createGroupAddresses(ctx) {
     return result;
   }
 
-  return { addGroupAddress, copyGroupAddress, findGaOr404, gaFields, getGroupAddresses, groupAddressAssociations, groupAddressLengths, groupAddressOpcInfo, groupAddressReferences, importGroupAddresses, moveGroupAddress, planGroupAddressImport, removeGroupAddress, setGroupAddressStyle, updateGroupAddress };
+  return { addGroupAddress, copyGroupAddress, findGaOr404, gaFields, getGroupAddresses, groupAddressAssociations, groupAddressInXml, groupAddressLengths, groupAddressOpcInfo, groupAddressReferences, importGroupAddresses, moveGroupAddress, planGroupAddressImport, removeGroupAddress, setGroupAddressStyle, updateGroupAddressTexts, updateGroupAddress };
 }

@@ -66,6 +66,7 @@ export const countKey = (e) => (hasModifier(e) || e.shiftKey || e.isComposing ? 
 
 export const isSelectAll = (e) => mod(e) && !e.shiftKey && key(e) === 'a';
 export const isFind = (e) => mod(e) && !e.shiftKey && key(e) === 'f';
+export const isSettingsKey = (e) => mod(e) && !e.shiftKey && key(e) === ',';
 
 const REGION_NAV = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'];
 export function regionKey(e) {

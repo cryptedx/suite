@@ -30,6 +30,7 @@ import { createProjectDeviceProps } from './project-device-props.js';
 import { createProjectComProps } from './project-com-props.js';
 import { createProjectAppChange } from './project-app-change.js';
 import { createProjectHistory } from './project-history.js';
+import { createProjectChanged } from './project-changed.js';
 import { createProjectPlace } from './project-place.js';
 import { createProjectRouting } from './project-routing.js';
 import { createProjectViews } from './project-views.js';
@@ -155,6 +156,7 @@ export function createProjectShell(ctx) {
     onProjectUpgrade: (data) => sh.onProjectUpgrade?.(data),
     onProjectIdleLock: (data) => sh.onProjectIdleLock?.(data),
     onProjectPrepare: (data) => sh.onProjectPrepare?.(data),
+    onProjectChanged: createProjectChanged({ ctx, sh, P }),
     preparingFront: () => sh.prepFront?.() ?? null,
     busy: () => openDialogCount() > 0 || !!sh.preparing?.() || !!P.transfer?.busy?.() || !!P.snapshots?.busy?.(),
     routeProjects: (hash) => { if (ctx.navStep?.own) ctx.projectUndo?.noteChoice?.(); return routeProjects(hash); }, restoreProjectTabs, projectTabs, moveProjectTab, layoutProject: syncLayout, projectPropsTabs, extPropsView, projectTodos, todoUndo: todoUndoApi, projectProps, projectSettings: (d) => sh.projectSettings(d ?? P.data.get(P.active)), projectSettingsInfo: (d) => sh.projectSettingsInfo(d ?? P.data.get(P.active)), projectLinks, projectChannelFunctions, linkGuard,
@@ -164,6 +166,8 @@ export function createProjectShell(ctx) {
     activeProjectId: () => P.active ?? null,
     shownProjectId: () => (projectShown() ? P.active : null),
     unlockProjectFor: (id, info) => unlockFor(id, info),
+    // Für einen offenen Reiter, ohne ihn nach vorn zu holen. War der Reiter seit dem Laden der Seite noch nicht vorn, kennt das Fenster das Projekt nicht, dann meldet `open` es an.
+    unlockOpenProject: async (id) => { if (await unlockFor(id, { unlockOnly: true })) await sh.editSession?.open(id); },
     reloadProject: (id) => { sh.dropData(id); },
     deviceStateOf: (prj, dev) => ctx.tabs.find((x) => x.key === tabKey(prj, dev))?.state ?? null,
     adoptLoaded: (st, loaded) => adoptLoaded(st, loaded),

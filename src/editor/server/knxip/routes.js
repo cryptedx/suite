@@ -9,8 +9,9 @@ import { createOperationLinks } from './operation-links.js';
 import { CLOUD_ERROR_TEXT, cloudSerialOf } from '../../../shared/core/cloud-connect.js';
 import { USB_ERROR_TEXT, usbIdOf, usbKey } from '../../../shared/core/usb-connect.js';
 import { createConnectionTester, accessCandidatesFor } from '../../../shared/server/knxip/connection-test.js';
+import { createTunnelChoices } from '../../../shared/server/knxip/tunnel-choices.js';
 import { isRouterTunnel, routingSecuredBySearch, CONNECTION_AUTO } from '../../../shared/core/knxip.js';
-import { busyText, isNoMoreConnections } from '../../../shared/core/bus-status-text.js';
+import { busyText, fixedTunnelMessage, isNoMoreConnections } from '../../../shared/core/bus-status-text.js';
 import { readKeyring, KeyringReadError } from '../../../shared/server/knx-secure/keyring.js';
 import { CloudTokenError, MAX_TOKEN } from './cloud-tokens.js';
 import { createSecureAccessSessionApi, unlockKeyringFor } from '../../../shared/server/knxip/secure-access-session-api.js';
@@ -37,6 +38,7 @@ const projectIdOf = (b) => (typeof b.project === 'string' && b.project.length <=
 export function busFailure(req, e) {
   if (Object.hasOwn(CLOUD_ERROR_TEXT, e.code)) return { status: 502, error: req.t(CLOUD_ERROR_TEXT[e.code], { detail: e.detail || '?' }), code: e.code };
   if (Object.hasOwn(USB_ERROR_TEXT, e.code)) return { status: 409, error: req.t(USB_ERROR_TEXT[e.code], { detail: e.detail || '?' }), code: e.code };
+  if (fixedTunnelMessage(e)) return { status: e.code === 'secureNoAccess' ? 409 : 502, error: busyText(e, req.t), code: e.code, detail: e.detail, params: e.params };
   if (e.params?.users && isNoMoreConnections(e.code, e.detail)) return { status: 502, error: busyText(e, req.t), code: e.code, detail: e.detail, params: { users: e.params.users, ...(e.params.tunnels && { tunnels: e.params.tunnels }), ...(e.params.noAccess && { noAccess: e.params.noAccess }) } };
   switch (e.code) {
     case 'passive': return { status: 409, error: req.t('Im Busmonitor wird nichts gesendet.'), code: 'busmonitorActive' };
@@ -315,6 +317,10 @@ export function diagnosticsRoutes(app, { discovery, connections, monitor, bus, b
     const tester = connectionTest ?? createConnectionTester({ accessCandidates: accessCandidatesFor({ secureAccess, getResult: () => monitor?.state().result ?? null }), onEvent: sharedEventLog(log, 'Verbindungstest', 'Tunnel') });
     app.post('/api/diagnostics/connections/test', json, async (req, res) => {
       try { res.json(await tester.test(req.body)); } catch (e) { res.status(500).json({ error: req.t('Interner Fehler: {detail}', { detail: String(e?.message ?? e) }) }); }
+    });
+    const choices = createTunnelChoices({ secureAccess, getResult: () => monitor?.state().result ?? null });
+    app.post('/api/diagnostics/connections/tunnels', json, async (req, res) => {
+      try { res.json(await choices(req.body)); } catch (e) { res.status(500).json({ error: req.t('Interner Fehler: {detail}', { detail: String(e?.message ?? e) }) }); }
     });
     app.post('/api/diagnostics/connections', json, guard((req, res) => res.status(201).json(connections.add(req.body))));
     app.put('/api/diagnostics/connections/:id', json, guard((req, res) => res.json(connections.update(req.params.id, req.body))));

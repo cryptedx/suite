@@ -159,6 +159,8 @@ export function createEditSession({ api, choose, onClosed = null, openDevice = n
     forget(prj) { state.delete(prj); voidOpen(prj); syncTimer(); },
     lost: (prj, reason = 'takenOver') => lose(prj, reason),
     beat,
+    // Nach dem Entsperren: Das Sperren hat die Anmeldung im Server verworfen, der nächste Herzschlag käme erst in bis zu 20 Sekunden
+    renew: (prj) => (state.get(prj)?.mode === 'holder' ? beatOne(prj) : Promise.resolve()),
     handleEvent({ type, data } = {}) {
       if (type !== 'editLock' || typeof data?.prj !== 'string') return Promise.resolve();
       if (typeof data.from === 'string' && ownKey && data.from !== ownKey) return Promise.resolve();

@@ -3,14 +3,14 @@ export const DIAG_KEYS = { groupmonitor: 'group-monitor', busmonitor: 'bus-monit
 const PARAM_KEYS = new Set(['device', 'group-monitor', 'bus-monitor']);
 
 export function parseViewHash(hash) {
-  const m = /^#\/(settings|diagnostics)(?:\/([^/?#]*)(?:\/([^/?#]*))?)?\/?$/.exec(hash);
+  const m = /^#\/(settings|diagnostics|mcp)(?:\/([^/?#]*)(?:\/([^/?#]*))?)?\/?$/.exec(hash);
   if (!m) return null;
   let key, param;
   try {
     key = m[2] ? decodeURIComponent(m[2]) : null;
     param = m[3] ? decodeURIComponent(m[3]) : undefined;
   } catch { return null; }
-  if (m[3] !== undefined && m[3] !== '' && !(m[1] === 'diagnostics' && PARAM_KEYS.has(key))) return null;
+  if (m[3] !== undefined && m[3] !== '' && !(m[1] === 'mcp' || (m[1] === 'diagnostics' && PARAM_KEYS.has(key)))) return null;
   return { view: m[1], key, ...(param !== undefined ? { param } : {}) };
 }
 

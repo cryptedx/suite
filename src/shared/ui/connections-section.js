@@ -1,6 +1,6 @@
 import { el } from './dom.js';
 import { t } from './i18n.js';
-import { askForm } from './form-dialog.js';
+import { askForm, createFormDialog } from './form-dialog.js';
 import { ask } from './dialog.js';
 import { KNXIP_PORT } from '../core/knxip.js';
 import { tunnelSecure, secureText, createLivePoll } from './connection-select.js';
@@ -19,7 +19,20 @@ export function connectionProblem(v) {
   const port = String(v.port ?? '').trim();
   if (!IPV4.test(ip)) return t('Ungültige IP-Adresse: {detail}', { detail: ip });
   if (!(/^\d+$/.test(port) && Number(port) >= 1 && Number(port) <= 65535)) return t('Ungültiger Port: {detail}', { detail: port });
+  if (v.tunnel && v.protocol === 'udp') return t('Ein fest gewählter Tunnel geht nur über TCP – Protokoll auf TCP oder Automatisch stellen.');
   return '';
+}
+
+const tunnelLabel = (x) => {
+  const user = t('Benutzer {user}', { user: x.user });
+  const seats = (x.seats ?? []).map((s) => s.name || t('Tunnel {n}', { n: s.slot })).join(', ');
+  return (seats ? `${seats} (${user})` : user) + (x.reserved ? ` – ${t('reserviert')}` : '');
+};
+
+/** Auswahl des Tunnels. Eine gespeicherte Wahl bleibt stehen, auch wenn die App den Tunnel gerade nicht kennt. */
+export function tunnelOptions(tunnels = [], saved = null) {
+  const rows = saved && !tunnels.some((x) => x.user === saved) ? [...tunnels, { user: saved }] : tunnels;
+  return [{ value: '', label: t('Automatisch') }, ...rows.map((x) => ({ value: String(x.user), label: tunnelLabel(x), disabled: x.reserved === true && x.user !== saved }))];
 }
 
 const protocolName = (p) => (p === 'tcp' ? t('TCP') : t('UDP'));
@@ -39,6 +52,7 @@ function attemptWhy(a) {
   if (a.code === 'passwordRequired') {
     return a.detail === 'rejected' ? t('Der gefundene Zugang wurde abgelehnt – Passwort für den Test eingeben und erneut testen.') : t('Für diesen gesicherten Tunnel wurde kein Zugang gefunden – Passwort für den Test eingeben und erneut testen.');
   }
+  if (a.code === 'tunnelNotSecured') return notSecured();
   if (a.code === 'secureNeedsTcp') return t('Der Tunnel ist gesichert (KNX IP Secure) und geht nur über TCP – Protokoll auf TCP oder Automatisch stellen.');
   if (a.code === 'invalid') return t('Ungültige Eingabe.');
   if (a.detail === 'closedAfterLogin') return t('Anmeldung erfolgreich, aber das Gerät hat die Verbindung beim Tunnelaufbau geschlossen.');
@@ -53,6 +67,8 @@ export function capabilitiesText(c) {
   return c.tcp ? t('Ungesichert, UDP und TCP') : t('Ungesichert, nur UDP');
 }
 const SOURCE_NAMES = { keyring: () => t('Schlüsselbund'), project: () => t('Projekt'), dialog: () => t('Eingabe') };
+
+const notSecured = () => t('Diese Schnittstelle ist nicht gesichert (KNX IP Secure). Dort vergibt sie den Tunnel selbst, er lässt sich nicht fest wählen.');
 
 export function testText(r) {
   const cap = r.capabilities ? ` ${t('Gerät: {caps}.', { caps: capabilitiesText(r.capabilities) })}` : '';
@@ -119,15 +135,16 @@ export function renderConnectionsSection(ctx, { sectionHead }) {
         { key: 'port', title: t('Port'), sample: '65535' },
         { key: 'protocol', title: t('Protokoll'), sample: t('Automatisch') },
         { key: 'nat', title: t('NAT-Modus'), sample: t('nein') },
+        { key: 'tunnel', title: t('Tunnel'), sample: t('Automatisch') },
       ],
       items: state.items, emptyText: state.loaded ? t('Noch keine eigenen Tunnel angelegt.') : t('Tunnel werden gelesen …'), onChange: () => { tbl?.update(config()); sel?.sync(); }, defaultSort: { key: 'name', dir: 1 },
-      value: (c, k) => (k === 'port' ? Number(c.port) || 0 : k === 'protocol' ? protocolLabel(c) : k === 'nat' ? (c.nat ? 1 : 0) : c[k]),
+      value: (c, k) => (k === 'port' ? Number(c.port) || 0 : k === 'protocol' ? protocolLabel(c) : k === 'nat' ? (c.nat ? 1 : 0) : k === 'tunnel' ? c.tunnel ?? 0 : c[k]),
       row: (c) => ({
         tr: el('tr', c.id === selected ? 'selected' : '', { 'data-connection': c.id, tabindex: '-1' }),
         lead: state.secure.has(`${c.ip}:${c.port}`)
           ? el('span', `mdi mdi-pencil-box-outline ${SECURE_BADGE_CLS}`, { title: secureText('tunnel'), 'aria-label': secureText('tunnel') })
           : el('span', 'mdi mdi-pencil-box-outline', { 'aria-hidden': 'true' }),
-        cells: { name: c.name, ip: c.ip, port: String(c.port), protocol: protocolLabel(c), nat: c.nat ? t('ja') : t('nein') },
+        cells: { name: c.name, ip: c.ip, port: String(c.port), protocol: protocolLabel(c), nat: c.nat ? t('ja') : t('nein'), tunnel: c.tunnel ? t('Benutzer {user}', { user: c.tunnel }) : t('Automatisch') },
       }),
     });
     tbl = createColumnTable(box, config());
@@ -180,7 +197,7 @@ export function renderConnectionsSection(ctx, { sectionHead }) {
   async function runTest(v) {
     let pw = '';
     for (;;) {
-      const r = await api().test({ ip: v.ip.trim(), port: Number(v.port), protocol: v.protocol, nat: v.nat === true, ...(pw && { password: pw }) });
+      const r = await api().test({ ip: v.ip.trim(), port: Number(v.port), protocol: v.protocol, nat: v.nat === true, ...(v.tunnel && { tunnel: Number(v.tunnel) }), ...(pw && { password: pw }) });
       if (r.code === 'passwordRequired' || (pw && r.code === 'secureLogin')) {
         pw = await askTestPassword(v, !!pw);
         if (pw === null) return { ok: false, neutral: true, text: t('Test abgebrochen') };
@@ -190,22 +207,60 @@ export function renderConnectionsSection(ctx, { sectionHead }) {
     }
   }
 
+  function followTunnels(dlg, existing) {
+    const input = (key) => dlg.element.querySelector(`[data-key="${key}"]`);
+    const address = () => ({ ip: input('ip').value.trim(), port: Number(input('port').value) });
+    const keyOf = (a) => `${a.ip}:${a.port}`;
+    let shown = existing ? keyOf(existing) : '';
+    let timer = null;
+    let run = 0;
+    const load = async () => {
+      const mine = ++run;
+      const a = address();
+      if (connectionProblem(a)) return;
+      let r = null;
+      try { r = await api().tunnels(a); } catch { }
+      if (mine !== run || !input('tunnel')) return;
+      input('tunnel').setOptions(tunnelOptions(r?.tunnels, existing && keyOf(a) === keyOf(existing) ? existing.tunnel : null));
+      dlg.update({ note: r?.state === 'plain' ? notSecured() : formNote() });
+    };
+    const changed = () => {
+      if (keyOf(address()) === shown) return;
+      shown = keyOf(address());
+      run += 1;
+      const saved = existing && shown === keyOf(existing) ? existing.tunnel ?? null : null;
+      input('tunnel').setOptions(tunnelOptions([], saved));
+      input('tunnel').value = saved ? String(saved) : '';
+      dlg.update({ note: formNote() });
+      clearTimeout(timer);
+      timer = setTimeout(load, 500);
+    };
+    for (const key of ['ip', 'port']) input(key).addEventListener('input', changed);
+    dlg.result.finally(() => { clearTimeout(timer); run += 1; });
+    if (existing) load();
+  }
+
+  const formNote = () => `${t('NAT-Modus: für Verbindungen über einen Router mit Adressumsetzung (z. B. über das Internet oder aus einem Container) – das Gerät antwortet an die Absenderadresse statt an eine mitgeschickte Adresse.')} ${t('Tunnel: Fest gewählt nimmt die App nur diesen und meldet es, wenn er belegt ist. Das geht nur mit KNX IP Secure und gilt ab der nächsten Verbindung.')}`;
+
   async function editConnection(existing = null) {
-    const v = await askForm({
+    const dlg = createFormDialog(document.body, {
       title: existing ? t('Tunnel bearbeiten') : t('Tunnel hinzufügen'), okLabel: existing ? t('Speichern') : t('Hinzufügen'), icon: 'pencil-box-outline',
       fields: [
         { key: 'name', label: t('Name'), value: existing?.name ?? '', required: true },
         { key: 'ip', label: t('IP-Adresse'), value: existing?.ip ?? '', required: true, placeholder: '192.168.1.2' },
         { key: 'port', label: t('Port'), value: String(existing?.port ?? KNXIP_PORT), required: true },
         { key: 'protocol', label: t('Protokoll'), type: 'select', value: existing?.protocol ?? 'auto', options: [{ value: 'auto', label: t('Automatisch') }, { value: 'udp', label: t('UDP') }, { value: 'tcp', label: t('TCP') }] },
+        { key: 'tunnel', label: t('Tunnel'), type: 'select', value: String(existing?.tunnel ?? ''), options: tunnelOptions([], existing?.tunnel ?? null) },
         { key: 'nat', label: t('NAT-Modus verwenden'), type: 'checkbox', value: existing?.nat === true },
       ],
-      note: t('NAT-Modus: für Verbindungen über einen Router mit Adressumsetzung (z. B. über das Internet oder aus einem Container) – das Gerät antwortet an die Absenderadresse statt an eine mitgeschickte Adresse.'),
+      note: formNote(),
       validate: connectionProblem,
       test: typeof api().test === 'function' ? { label: t('Verbindung testen'), run: (v) => runTest(v) } : null,
     });
+    followTunnels(dlg, existing);
+    const v = await dlg.result;
     if (!v) return;
-    const body = { name: v.name.trim(), ip: v.ip.trim(), port: Number(v.port), nat: v.nat === true, protocol: v.protocol };
+    const body = { name: v.name.trim(), ip: v.ip.trim(), port: Number(v.port), nat: v.nat === true, protocol: v.protocol, tunnel: v.tunnel ? Number(v.tunnel) : null };
     try {
       if (existing) await api().update(existing.id, body); else await api().add(body);
     } catch (e) { ctx.setStatus?.(e?.message ?? String(e), true); }

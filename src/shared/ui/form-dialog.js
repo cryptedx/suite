@@ -3,13 +3,14 @@ import { t } from './i18n.js';
 import { uiSelect, labelSelect } from './ui-select.js';
 import { createDialogFrame, kindFromIcon } from './dialog-frame.js';
 import { createStrengthBar } from './password-strength-bar.js';
+import { createSecretField } from './secret-field.js';
 import { createSerialInput } from './serial-input.js';
 import { createHexInput } from './hex-input.js';
 import { hexDigits, hexGroup } from '../core/hex.js';
 
 const ids = { n: 0 };
 
-export function createFormDialog(host, { title = '', icon, kind = null, size = 'm', fields = [], okLabel = t('OK'), cancelLabel = t('Abbrechen'), validate, note, error: initialError = '', test = null, dismissable = true, onClose, text = '', choices = null, safeCancel = false, onSubmit = null } = {}) {
+export function createFormDialog(host, { title = '', icon, kind = null, size = 'm', fields = [], okLabel = t('OK'), cancelLabel = t('Abbrechen'), validate, note, error: initialError = '', test = null, dismissable = true, onClose, text = '', choices = null, safeCancel = false, onSubmit = null, extraLabel = '', extraWhen = null } = {}) {
   const symbol = icon ?? (choices ? '' : 'pencil-outline');
   let props = { title, icon: symbol, fields, okLabel, cancelLabel, validate, note, dismissable, onClose, text, choices, onSubmit };
   let busy = false;
@@ -40,7 +41,8 @@ export function createFormDialog(host, { title = '', icon, kind = null, size = '
   const ok = el('button', 'msg-btn' + (safeCancel ? '' : ' is-primary'), { type: 'button', text: okLabel });
   const cancel = el('button', 'msg-btn is-cancel' + (safeCancel ? ' is-primary' : ''), { type: 'button', text: cancelLabel });
   const choiceButtons = choices ? choices.map((c, i) => el('button', 'msg-btn' + (c.primary ? ' is-primary' : '') + (c.danger ? ' is-danger' : '') + (i === choices.length - 1 && choices.length > 1 && (c.value === null || c.value === false) ? ' is-cancel' : ''), { type: 'button', text: c.label, 'data-choice': String(c.value) })) : null;
-  frame.setButtons(choiceButtons ?? (dismissable ? [ok, cancel] : [ok]));
+  const extraBtn = extraLabel ? el('button', 'msg-btn', { type: 'button', text: extraLabel }) : null;
+  frame.setButtons(choiceButtons ?? [ok, ...(extraBtn ? [extraBtn] : []), ...(dismissable ? [cancel] : [])]);
   const inputs = new Map();
 
   const values = () => Object.fromEntries([...inputs].map(([k, inp]) => [k, inp.type === 'checkbox' ? inp.checked : inp.value]));
@@ -142,7 +144,7 @@ export function createFormDialog(host, { title = '', icon, kind = null, size = '
         if (e.key === 'Enter' && !f.multiline) { e.preventDefault(); if (!safeCancel) submit(); }
       });
       inputs.set(f.key, inp);
-      const field = row(f, 'form-field', el('label', 'form-label', { for: id, text: f.label }), inp);
+      const field = row(f, 'form-field', el('label', 'form-label', { for: id, text: f.label }), f.secret ? createSecretField(inp, { label: f.label, copy: false }) : inp);
       if (f.strength && f.type === 'password') field.append(createStrengthBar(inp, { label: false }));
       return field;
     }));
@@ -152,6 +154,9 @@ export function createFormDialog(host, { title = '', icon, kind = null, size = '
   renderFields();
   choiceButtons?.forEach((b, i) => b.addEventListener('click', () => done(choices[i].value)));
   ok.addEventListener('click', submit);
+  const extra = () => { if (!busy) done({ ...values(), extra: true }); };
+  extraBtn?.addEventListener('click', extra);
+  extraWhen?.then(extra);
   cancel.addEventListener('click', () => { if (props.dismissable) done(null); });
   frame.open(host);
   const first = (safeCancel && dismissable && !choices ? cancel : null) ?? inputs.values().next().value ?? choiceButtons?.find((b) => b.classList.contains('is-primary')) ?? choiceButtons?.[0];

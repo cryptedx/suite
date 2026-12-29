@@ -1,5 +1,5 @@
 import { N_ } from '../../shared/core/i18n.js';
-import { asksForTunnelAccess, busyMessage } from '../../shared/core/bus-status-text.js';
+import { asksForTunnelAccess, busyMessage, fixedTunnelMessage } from '../../shared/core/bus-status-text.js';
 import { OCCUPANCY_MAX_MS } from '../../shared/server/knxip/tunnel-occupancy.js';
 import { ManagedError } from '../store/managed-store.mjs';
 import { crossSite } from './flash.mjs';
@@ -51,6 +51,8 @@ export function asManaged(e) {
     if (e.code === 'routingKeyMissing') return new ManagedError(409, 'routingKeyMissing', N_('Der Backbone ist gesichert (KNX IP Secure) – im Schlüsselbund fehlt der Backbone Key.'));
     if (e.code === 'noFreeAddress') return new ManagedError(409, 'noFreeAddress', N_('Im Backbone 0.0.x ist keine freie Absenderadresse zu finden.'));
     if (e.code === 'addressInUse') return new ManagedError(502, 'addressInUse', N_('Die Absenderadresse {address} wird von einem anderen Teilnehmer auf dem Bus genutzt.'), { address: e.detail || '?' });
+    const fixed = e.code === 'secureNoAccess' ? fixedTunnelMessage(e) : null;
+    if (fixed) return new ManagedError(409, 'secureNoAccess', fixed.text, fixed.params);
     if (e.code === 'secureNoAccess') return new ManagedError(409, 'secureNoAccess', N_('Die Schnittstelle ist gesichert (KNX IP Secure) – für sie sind keine Zugangsdaten hinterlegt.'));
     if (e.code === 'secureNeedsTcp') return new ManagedError(409, 'secureNeedsTcp', N_('Der Tunnel ist gesichert (KNX IP Secure) und geht nur über TCP – Protokoll auf TCP oder Automatisch stellen.'));
     if (e.code === 'secureLogin') return new ManagedError(409, 'secureLogin', N_('Anmeldung an der gesicherten Schnittstelle fehlgeschlagen – Benutzer oder Passwort stimmen nicht.'));
@@ -69,7 +71,7 @@ const errorOf = (m) => ({ code: m.code, text: m.text, params: m.params, ...(m.st
 
 export function createFiles({ knx = null, maxApdu = null, send = () => {}, helpers, network = false, access = null, catalogFile = null, exportRefOf = () => null, deviceIdOfSerial = () => null, local = null, secureAccess = null, flashLog = null, routingKey = null, routingOpen = null, reserved = null, multicast = null, projectDeviceAt = null, projectHasLine = null, log = () => {}, onFirmware = null, deps = {} } = {}) {
   const {
-    openTunnel = (target, { signal = null } = {}) => openLink({ target, secureAccess, routingKey, routingOpen, reserved, ...link, signal }), createTransport = createFileTransport, createClient = createFileTransferClient,
+    openTunnel = (target, { signal = null } = {}) => openLink({ target: target?.kind === 'tunnel' ? { ...target, tunnelUser: knx?.connections?.tunnelOf?.(target.key) ?? null } : target, secureAccess, routingKey, routingOpen, reserved, ...link, signal }), createTransport = createFileTransport, createClient = createFileTransferClient,
     apduProbe = (endpoint) => (endpoint?.secured ? null : readInterfaceApdu(endpoint)), idleMs = 5000, progressMs = 200, now = () => Date.now(), timers = { setTimeout, clearTimeout },
     discoverWay = discoverWayPath, wayTiming = {}, wayMaxMs = 120000, wayKeepMs = 1000, link = {}, maxBytes = MAX_UPLOAD, clientTiming = {}, sessionTiming = {}, retryWaitsMs = RETRY_WAITS_MS, retryLongMs = RETRY_LONG_MS, stallMs = STALL_MS, restartTimeoutMs = RESTART_TIMEOUT_MS, restartPollMs = RESTART_POLL_MS, restartSettleMs = 0, restartAskMs = 5000, restartSilentMs = 30000, ackKeepMs = ACK_KEEP_MS, shortTimeoutMs = SHORT_TIMEOUT_MS, defaultPingMs = DEFAULT_PING_MS, hubOpenMs = HUB_OPEN_MS, closeMs = CLOSE_MS, infoReserveMs = INFO_RESERVE_MS, ping: pingDep = pingAddress, pingTiming = {}, pingSlots = PING_SLOTS, scanBus = scanBusLine, scanTiming = {},
   } = deps;

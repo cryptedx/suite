@@ -175,7 +175,7 @@ function limitedUpload(m, total = UPLOAD_TOTAL_MAX) {
   return { single: (name) => wrap(m.single(name)), array: (name, max) => wrap(m.array(name, max)) };
 }
 
-export function createServer({ dataDir, ui = { kind: 'none' }, discovery = createDiscovery(), localOnly = false, throttle = true, allowedHosts = parseAllowedHosts(), about = {}, dev = false, onlineFetch = globalThis.fetch, openknxFetch = onlineFetch, productSearchFetch = onlineFetch, productSearchBaseUrl, productSearchSleep, onlineSearchTimeoutMs, password = '', authNow, trustProxy = false, behindGateway = false, publicPort = '', gatewaySecret = '', passwordByGateway = false, masterFetch = process.env.OPENKNX_MASTER_FETCH === 'off' ? null : globalThis.fetch, kdf, timing, makerIconsFetch = onlineFetch, makerIconsUrl, closeNow, editLockNow, calcSpawn, usb = null, probeWorker, probePoolSize, probeTimeoutMs, log = null, keyring: sharedKeyring = null }) {
+export function createServer({ dataDir, ui = { kind: 'none' }, discovery = createDiscovery(), localOnly = false, throttle = true, allowedHosts = parseAllowedHosts(), about = {}, dev = false, onlineFetch = globalThis.fetch, openknxFetch = onlineFetch, productSearchFetch = onlineFetch, productSearchBaseUrl, productSearchSleep, onlineSearchTimeoutMs, password = '', authNow, trustProxy = false, behindGateway = false, publicPort = '', gatewaySecret = '', passwordByGateway = false, masterFetch = process.env.OPENKNX_MASTER_FETCH === 'off' ? null : globalThis.fetch, kdf, timing, makerIconsFetch = onlineFetch, makerIconsUrl, closeNow, editLockNow, calcSpawn, usb = null, probeWorker, probePoolSize, probeTimeoutMs, log = null, keyring: sharedKeyring = null, claudeKey = null }) {
   ensureDataFormat({ dataDir, version: about.version, log: (m) => (log ?? console.warn)(m) });
   const stateStore = createStateStore({ dataDir });
   const catalog = createCatalog({ dataDir, stateStore, metaRunner: (items, o) => probePool.meta(items, o) });
@@ -372,6 +372,7 @@ export function createServer({ dataDir, ui = { kind: 'none' }, discovery = creat
   });
   const events = createEvents({ boot, dev });
   app.locals.events = events;
+  app.locals.claudeKey = claudeKey;
   app.get('/api/events', (req, res) => events.route(req, res));
   app.locals.operations = operations;
   operationRoutes(app, { operations, serverId });
@@ -452,7 +453,7 @@ export function createServer({ dataDir, ui = { kind: 'none' }, discovery = creat
     return keys;
   };
   const cloudTokens = createCloudTokens();
-  const hub = createBusHub({ timing: timing?.bus, cloudConnect: createCloudConnect({ toolKey: projects.cloudToolKey, tokens: cloudTokens }), openUsb: usb?.open ?? null, usbMakerName: createLocalMakerNames(projects.masterSource), routingSeen, routingKey: (tg) => routingSecure.key(tg), routingConfirmed: (id) => routingSecure.confirmed(id), telegramLog, log, secureAccess: (tg) => (tg.cloud ? projects.cloudTunnelAccess(tg.project, tg.serial) : secureAccess.resolve(tg)) });
+  const hub = createBusHub({ timing: timing?.bus, cloudConnect: createCloudConnect({ toolKey: projects.cloudToolKey, tokens: cloudTokens }), openUsb: usb?.open ?? null, usbMakerName: createLocalMakerNames(projects.masterSource), routingSeen, routingKey: (tg) => routingSecure.key(tg), routingConfirmed: (id) => routingSecure.confirmed(id), telegramLog, log, tunnelOf: connections.tunnelOf, secureAccess: (tg) => (tg.cloud ? projects.cloudTunnelAccess(tg.project, tg.serial) : secureAccess.resolve(tg)) });
   const tunnelProbe = (tg) => hub.probe(tg);
   let monitors = null;
   const openForProject = (id, t) => {
@@ -600,6 +601,7 @@ export function createServer({ dataDir, ui = { kind: 'none' }, discovery = creat
   const groupSend = createGroupSendService({ bus: lanes.groupSend.pick, fixedOf, multicastOf, timing: timing?.groupSend ?? timing?.program, reserved: reservedOf, telegramLog, interfaceLink: (link, signal) => device.linkWithInterface(link, signal), maxWay,
     proxiesOf: (prj) => projects.blockingProxies(prj), segmentCouplers: (prj) => projects.segmentCouplers(prj) });
   app.locals.groupSend = groupSend;
+  app.locals.groupSendLane = { pick: lanes.groupSend.pick, reserved: reservedOf };
   const cloudSend = createCloudSend({ bus: lanes.cloudSend.bus, multicastOf, reserved: reservedOf, onResponse: (project, t) => lastValues.receive(project, t) });
   const online = createOnlineService({ bus: lanes.online.pick, fixedOf, multicastOf, timing: { ...(timing?.program ?? {}), ...(timing?.online ?? {}) }, ttlMs: timing?.online?.ttlMs, watchMs: timing?.online?.watchMs, limits: timing?.online?.limits, reserved: reservedOf, telegramLog, secureOf, rfOf: (prj, address, local) => rfOnlineContextOf({ projects, project: prj, address, local }), interfaceLink: async (link, signal) => device.linkWithInterface(link, signal),
     lineKnown: (prj, line) => projects.hasLine(prj, line), deviceAt: (prj, address) => projects.hasDeviceAt(prj, address), segmentCouplers: (prj) => projects.segmentCouplers(prj), rememberApdu: (prj, address, apdu) => projects.rememberDeviceApdu(prj, address, apdu), maxWay,
@@ -614,6 +616,8 @@ export function createServer({ dataDir, ui = { kind: 'none' }, discovery = creat
   const programHooks = {
     targets: ({ project, kind, devices, mode, oldIas, batch, signal = null }) => buildProgramTargets({ projects, project, devices, kind, mode, oldIas, tablesAllDevices: settings.getSettings().tablesAllDevices === true, official: (schema) => projects.masterSource.official(schema),
       local: async ({ address } = {}) => localOfTarget(await usbLearn.learn(program.plannedTarget({ project, address, batch }), signal)) }),
+    // Planen ohne jeden Buszugriff: fragt auch keine USB-Schnittstelle nach ihrem Medium
+    plan: ({ project, kind, device: id }) => buildProgramTargets({ projects, project, devices: [id], kind, tablesAllDevices: settings.getSettings().tablesAllDevices === true, official: (schema) => projects.masterSource.official(schema), local: async ({ address } = {}) => localOfTarget(program.plannedTarget({ project, address })) }).then(([x]) => x),
     onDevice: ({ project, keepIa }) => afterDevice({ projects, project, keepIa }),
     written: (prj, dev) => writtenView(projects.getImage(prj, dev)),
   };

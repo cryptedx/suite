@@ -7,8 +7,8 @@
     "toolsets": {
       "appimage": "1.0.3"
     },
-    "appId": "org.openknx.suite",
-    "productName": "OpenKNX Suite",
+    "appId": "me.11bit.openknx-suite-nightly",
+    "productName": "OpenKNX Suite Nightly",
     "electronVersion": "45.8.2",
     "directories": {
       "app": "app",

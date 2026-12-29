@@ -366,12 +366,12 @@ export function createDeviceService({ bus, buses = null, chosenKey = null, ignor
     return old ? { ...out, maxApdu: old.apdu, maxApduVia: old.via, interfaceLast: true } : { ...out, interfaceSilent: true };
   }
 
-  function startRead(address, model, { params = true, project = null, from = null, op = null, job: wish = null } = {}) {
+  function startRead(address, model, { params = true, project = null, from = null, op = null, job: wish = null, key: pinned = null } = {}) {
     const id = op ? `${project ?? ''}|${op}` : null;
     const choice = id ? chosenKey?.(project, from) ?? null : null;
-    const bound = operations.keyOf(id, choice);
+    const bound = pinned ?? operations.keyOf(id, choice);
     const { ia, b, forIa } = gate(address, project, from, bound);
-    const first = id && !bound && b.autoFor?.({ forIa }) === true ? null : id ? bound ?? b.status(undefined, { forIa }).target?.key ?? null : null;
+    const first = pinned ?? (id && !bound && b.autoFor?.({ forIa }) === true ? null : id ? bound ?? b.status(undefined, { forIa }).target?.key ?? null : null);
     const meta = { address, appId: model?.id ?? null, params: params !== false, startedAt: new Date().toISOString(), source: null, failure: null, from: busFor(from) !== busOf ? from : null };
     const job = jobs.start(({ progress, signal }) => logged({ id: job.id, kind: 'read-memory', device: address, app: model ? `${model.name ?? ''} ${etsVersion(model.version)}`.trim() : null, project, params: params !== false ? 1 : 0 }, () => body(progress, signal)), wish ?? {});
     async function body(progress, signal) {
@@ -415,8 +415,8 @@ export function createDeviceService({ bus, buses = null, chosenKey = null, ignor
     lastRead = job;
     return job;
   }
-  function startInfo(address, { model = null, groups = false, groupsOnly = false, projectGroups = null, describe = null, project = null, from = null, job: wish = null } = {}) {
-    const { ia, b, forIa } = gate(address, project, from);
+  function startInfo(address, { model = null, groups = false, groupsOnly = false, projectGroups = null, describe = null, project = null, from = null, job: wish = null, key: pinned = null, progModeSearch = true } = {}) {
+    const { ia, b, forIa } = gate(address, project, from, pinned);
     const only = groupsOnly === true;
     const meta = { info: true, address, groups: groups === true || only, groupsOnly: only, project: describe, startedAt: new Date().toISOString(), source: null, failure: null, from: busFor(from) !== busOf ? from : null };
     const job = jobs.start(({ progress, signal }) => logged({ id: job.id, kind: only ? 'info-groups' : 'info', device: address, app: model ? `${model.name ?? ''} ${etsVersion(model.version)}`.trim() : null, project }, () => body(progress, signal)), wish ?? {});
@@ -427,7 +427,7 @@ export function createDeviceService({ bus, buses = null, chosenKey = null, ignor
       let plainLink = null;
       let secureOn = false;
       try {
-        lease = await b.acquire({ forIa, signal });
+        lease = await b.acquire({ ...(pinned && { key: pinned }), forIa, signal });
         const opened = await openToolLink(b, { reserved, signal, project });
         const named = b.status().target;
         meta.source = { ...opened.source, ...(named?.name && { name: named.name }) };
@@ -444,7 +444,7 @@ export function createDeviceService({ bus, buses = null, chosenKey = null, ignor
         const way = createApduWay({ link, cache: apduCache(key), timing, signal: gsig, now, maxWay, ets: routerEts.forRead(project), sourceKnown: sourceSegmentKnown(link, project, lineKnown), segmentCouplers: segmentsFor(project), projectCouplers: projectCouplersOf(deviceAt, project, link) });
         const scanInfo = async () => {
           const ex = extrasOnScanConnection();
-          const r = await scanLine({ line: '0.0', targets: [ia], link, status: true, application: true, details: true, apdu: true, apduWay: way, progModeSearch: true, ignoreProgMode: progModeIgnored, timing, signal: gsig, inConnection: (c) => { progress({ step: 'extras', done: 0, total: 1 }); return ex.hook(c); } });
+          const r = await scanLine({ line: '0.0', targets: [ia], link, status: true, application: true, details: true, apdu: true, apduWay: way, progModeSearch, ignoreProgMode: progModeIgnored, timing, signal: gsig, inConnection: (c) => { progress({ step: 'extras', done: 0, total: 1 }); return ex.hook(c); } });
           const d = r.found[0];
           const out = { address, reachable: d.state === 'read', mask: d.mask, manufacturer: d.manufacturer, serial: d.serial, application: d.application ?? null, orderInfo: d.orderInfo ?? null, hardwareType: d.hardwareType ?? null,
             progMode: d.progMode, loadState: d.loadState, loadSource: d.loadSource ?? null, runState: d.runState, systemState: d.systemState ?? null, memoryApp: d.memoryApp ?? null, error: d.error, conflict: d.conflict ?? null, progModeDevices: r.progModeDevices ?? [],

@@ -282,7 +282,7 @@ export function createPropsPanel(ctx) {
   function renderProps({ keepScroll = false } = {}) {
     const panel = $('#props');
     if (ctx.view === 'start') { dropTodoPanel(); dropHistoryPanel(); dropOpsPanel(); panel.hidden = true; $('#props-rail').hidden = true; return; }
-    if (ctx.view === 'settings' && !ctx.preparingFront?.()) { dropTodoPanel(); dropHistoryPanel(); dropOpsPanel(); panel.hidden = true; $('#props-rail').hidden = true; return; }
+    if ((ctx.view === 'settings' || ctx.view === 'mcp') && !ctx.preparingFront?.()) { dropTodoPanel(); dropHistoryPanel(); dropOpsPanel(); panel.hidden = true; $('#props-rail').hidden = true; return; }
     if (ctx.view === 'diagnostics' && ctx.diagnostics?.noProps?.() && !ctx.preparingFront?.() && !ctx.projectTodos?.()) { dropTodoPanel(); dropHistoryPanel(); dropOpsPanel(); panel.hidden = true; $('#props-rail').hidden = true; return; }
     const prep = !!ctx.preparingFront?.();
     const todoInfo = prep ? null : ctx.projectTodos?.() ?? null;

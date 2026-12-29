@@ -22,6 +22,8 @@ export function createServerWatch(ctx, { retryMs = [1000, 2000, 5000], wait = sl
   const reloadWatch = createReloadWatch({ reload: () => ctx.reloadPage(), busy: () => Boolean(ctx.busy?.()), once: false, getBoot: () => knownBoot(ctx), setBoot: (b) => { ctx.boot = b; }, now });
 
   function onEvent({ type, data }) {
+    // Die Anzeige darf das Übrige nicht aufhalten
+    try { ctx.mcp?.onEvent(type, data); } catch (e) { console.error(e); }
     if (type === 'hello') {
       attempt = 0;
       clearOffline();
@@ -43,6 +45,8 @@ export function createServerWatch(ctx, { retryMs = [1000, 2000, 5000], wait = sl
       ctx.onProjectPrepare?.(data);
     } else if (type === 'programQueue') {
       ctx.onProgramQueue?.(data);
+    } else if (type === 'projectChanged') {
+      ctx.onProjectChanged?.(data);
     } else if (type === 'projectIdleLock') {
       ctx.onProjectIdleLock?.(data);
     }

@@ -10,6 +10,9 @@ export const USB_IDLE_MS = 30_000;
 
 const sortedKeys = (_k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v);
 
+// Fester Tunnel: nach langer Stille nicht auf eine andere Schnittstelle ausweichen
+const tunnelFixed = (snap, key) => !!snap?.connections?.some((c) => c.tunnel && `tunnel:${c.ip}:${c.port}` === key);
+
 export function createMonitor({ discovery, connections, pauseMs = BACKGROUND_PAUSE_MS, deadMs = CHOICE_DEAD_MS, usbIdleMs = USB_IDLE_MS, now = Date.now, ignoreSavedChoice = false }) {
   let projectChoices = () => ({});
   let fixedKey = () => null;
@@ -155,7 +158,7 @@ export function createMonitor({ discovery, connections, pauseMs = BACKGROUND_PAU
     const result = view && snap ? withConnections(view, snap.connections) : view;
     let bound;
     try { bound = new Set(boundKeys() ?? []); } catch { bound = new Set(); }
-    return connectionAvailable(result, key) || seen.has(key) || bound.has(key) ? key : automaticFor(modeOf(id), result, id);
+    return connectionAvailable(result, key) || seen.has(key) || bound.has(key) || tunnelFixed(snap, key) ? key : automaticFor(modeOf(id), result, id);
   };
   const state = (askProject = null) => {
     const snap = connections?.snapshot?.() ?? (connections ? { connections: connections.list(), active: connections.getActive() ?? null,
@@ -177,10 +180,10 @@ export function createMonitor({ discovery, connections, pauseMs = BACKGROUND_PAU
     const ownKeys = new Set([...Object.values(own), ...Object.values(projOwn)]);
     for (const k of lostSince.keys()) if (k !== chosen && !ownKeys.has(k) && !lastKeys.has(k)) lostSince.delete(k);
     for (const scope of lastAuto.keys()) if (scope !== 'global' && !scope.startsWith('prj:') && !Object.hasOwn(own, scope)) lastAuto.delete(scope);
-    const hold = (key) => {
+    const hold = (key, keep = tunnelFixed(snap, key)) => {
       if (available(key)) { seen.add(key); lostSince.delete(key); return 'ok'; }
       if (bound.has(key) || !lostSince.has(key)) lostSince.set(key, t);
-      return t - lostSince.get(key) < deadMs ? 'held' : 'gone';
+      return keep || t - lostSince.get(key) < deadMs ? 'held' : 'gone';
     };
     let avoid = [];
     try { avoid = result ? [...new Set(avoidKeys(result) ?? [])] : []; } catch { avoid = []; }
@@ -189,7 +192,7 @@ export function createMonitor({ discovery, connections, pauseMs = BACKGROUND_PAU
     const g = chosen ? hold(chosen) : 'gone';
     const stable = (scope, fresh, fx) => {
       const last = lastAuto.get(scope);
-      if (last && last !== fresh && !connectionAvailable(result, last) && !(fx && fresh === fx) && hold(last) === 'held') return { key: last, held: true };
+      if (last && last !== fresh && !connectionAvailable(result, last) && !(fx && fresh === fx) && hold(last, false) === 'held') return { key: last, held: true };
       if (fresh) lastAuto.set(scope, fresh);
       return { key: fresh, held: false };
     };
@@ -208,7 +211,7 @@ export function createMonitor({ discovery, connections, pauseMs = BACKGROUND_PAU
         return Object.defineProperty({ chosen: null, active: a.key, auto: false, ...(a.held && { unreachable: true }) }, 'rank', { value: rank });
       }
       if (usbIdOf(k)) return fixedChoice(k);
-      const h = k === chosen ? g : (seen.has(k) || bound.has(k) || connectionAvailable(result, k)) ? hold(k) : 'gone';
+      const h = k === chosen ? g : (seen.has(k) || bound.has(k) || connectionAvailable(result, k) || tunnelFixed(snap, k)) ? hold(k) : 'gone';
       return h === 'ok' ? { chosen: k, active: k, auto: false } : h === 'held' ? { chosen: k, active: k, auto: false, unreachable: true }
         : { chosen: k, active: autoOf(id, mode).key, auto: true };
     };
