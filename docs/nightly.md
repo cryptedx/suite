@@ -88,7 +88,7 @@ Beim Öffnen oder Entsperren „Künftig mit Touch ID öffnen“ anhaken und das
 
 - Das Passwort liegt verschlüsselt in `suite/desktop/touch-id.json` im Datenordner. Den Schlüssel dazu hat nur der Sicherheitschip dieses Macs, und er benutzt ihn nur nach einem Fingerabdruck. Es kommt weder in den Schlüsselbund noch in ein Protokoll.
 - Kommt am Mac ein Finger dazu oder geht einer weg, ist der Schlüssel ungültig: Passwort einmal eintippen, dann gilt Touch ID wieder.
-- Touch ID erscheint von selbst, sobald das Projekt gebraucht wird. Hat es sich nach 15 Minuten selbst gesperrt oder liegt das Fenster im Hintergrund, wartet der Passwortdialog, bis jemand zurück ist: Das Fenster kommt nach vorn, die Maus bewegt sich oder eine Taste wird gedrückt. Vor einem leeren Stuhl springt nichts auf. Nach einem Abbruch hilft der Knopf „Touch ID verwenden“.
+- Touch ID erscheint von selbst, sobald das Projekt gebraucht wird. Hat es sich selbst gesperrt (Zeit unter **Einstellungen > Verschlüsselte Projekte**, 0 = nie), kommt es, sobald jemand zurück ist: Das Fenster kommt nach vorn, die Maus bewegt sich oder eine Taste wird gedrückt. Das gilt auch, wenn gerade ein anderer Reiter vorn liegt. Vor einem leeren Stuhl springt nichts auf; bis dahin verdeckt ein Dialog „ist gesperrt“ das Projekt. Das Passwortfeld kommt erst nach einem Abbruch, über „Passwort eingeben“ oder wenn Touch ID gerade nicht geht.
 - Die Sicherungen enthalten die Datei auch. Auf einem anderen Mac oder ohne den Finger ist sie wertlos.
 
 Teile: `src/suite/desktop/touch-id.swift` (Chip), `src/suite/desktop/touch-id.mjs` (App), `src/shared/desktop-kit/touch-id-bridge.mjs` (Verbindung zur Seite), `src/shared/ui/touch-id.js` (Oberfläche). Den Helfer aus Swift baut nur `nightly/nightly.mjs`; fehlt er, bleibt es beim Passwort.
@@ -200,7 +200,12 @@ Teile: `nightly/claude-zugang.mjs` (Schalter und MCP-Server), `src/editor/server
 | Passwörter, Codes und Schlüssel verdeckt, bis man auf das Auge klickt (`tests/editor/secret-fields.test.mjs`) | enthalten |
 | Laden zu Ende bringen, wenn die Schnittstelle dabei die Adresse des eigenen Tunnels ändert (`tests/editor/ip-secure-mask-0012.test.mjs`, `tests/editor/tunnel-choice.test.mjs`) | enthalten; an einem echten Gerät noch nicht erprobt. Manche Schnittstelle übernimmt neue Tunneladressen sofort, ohne Neustart, und trennt dann die Verbindung zum Gerät. Die App öffnet den Tunnel einmal neu und lädt von vorn |
 | Tunneltabelle ab 0 für einzelne Schnittstellen, nur mit `[Tunnel ab 0]` (`tests/editor/ip-secure-tunnel-table-from-0.test.mjs`) | Versuch, aus |
+| Bauwerkzeug mit repariertem `tar` (`tests/nightly/bauwerkzeug-tar.test.mjs`) | enthalten, siehe „Reparierte Pakete im Bauwerkzeug“ |
 | Zuordnung der Tunnel zu Benutzern bei IP Secure (`tests/editor/ip-secure-tunnel-users.test.mjs`) | geprüft, bleibt: Die Zählung ab 1 ist richtig. Manche Schnittstelle vergibt trotzdem jeweils den nächsten Tunnel; der letzte Zugang geht dort nicht (siehe „Versuch: Tunneltabelle ab 0“) |
+
+## Reparierte Pakete im Bauwerkzeug
+
+`scripts/shared/electron/package.json` hebt per `overrides` `tar` auf 8 an, weil electron-builder noch die Fassung 7 mit bekannten Lücken holt, und dazu `node-gyp` auf 13.2: Ältere Fassungen kommen mit `tar` 8 nicht zurecht. Vorhandene Installationen erneuert der nächste Bau von selbst (`toolsCurrent` in `src/shared/desktop-kit/tools.mjs`). Verlangen electron-builder und sein `node-gyp` selbst mindestens `tar` 8.0.2, beide Einträge entfernen; der Test zeigt, ob das reicht.
 
 ## Etwas an OpenKNX zurückgeben
 

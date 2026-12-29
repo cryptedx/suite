@@ -1,5 +1,6 @@
 export default {
   'Touch ID verwenden': 'Use Touch ID',
+  'Projekt „{name}“ ist gesperrt': 'Project "{name}" is locked',
   'Künftig mit Touch ID öffnen': 'Open with Touch ID in future',
   'Touch ID ist gerade nicht nutzbar. Bitte das Projektpasswort eingeben.': 'Touch ID cannot be used right now. Please enter the project password.',
   'Touch ID muss neu eingerichtet werden. Bitte das Projektpasswort eingeben.': 'Touch ID has to be set up again. Please enter the project password.',

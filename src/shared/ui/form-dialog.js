@@ -159,7 +159,7 @@ export function createFormDialog(host, { title = '', icon, kind = null, size = '
   extraWhen?.then(extra);
   cancel.addEventListener('click', () => { if (props.dismissable) done(null); });
   frame.open(host);
-  const first = (safeCancel && dismissable && !choices ? cancel : null) ?? inputs.values().next().value ?? choiceButtons?.find((b) => b.classList.contains('is-primary')) ?? choiceButtons?.[0];
+  const first = (safeCancel && dismissable && !choices ? cancel : null) ?? inputs.values().next().value ?? choiceButtons?.find((b) => b.classList.contains('is-primary')) ?? choiceButtons?.[0] ?? ok;
   first?.focus();
   first?.select?.();
 

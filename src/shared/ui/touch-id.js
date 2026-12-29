@@ -26,11 +26,28 @@ function whenBack(fn, { page = globalThis, focused = hasFocus } = {}) {
 }
 
 // Hat sich ein Projekt selbst gesperrt, fragt die App an vielen Stellen von allein wieder danach. Das Fenster von macOS springt
-// dann erst auf, wenn der Nutzer zurück ist; bis dahin wartet der Dialog.
-const selfLocked = new Set();
-export function noteSelfLocked(id, where) {
-  selfLocked.add(id);
+// dann erst auf, wenn der Nutzer zurück ist; bis dahin steht dort nur, dass und warum (`why`) gesperrt ist.
+const selfLocked = new Map();
+export function noteSelfLocked(id, why = '', where = {}) {
+  selfLocked.set(id, why);
   whenBack(() => selfLocked.clear(), where);
+}
+export const touchIdStored = async (prj) => (await stateOf(prj)).stored;
+
+// Liegt beim Sperren etwas anderes vorn, etwa der MCP-Tab, fragt niemand nach dem Projekt. Bei der Rückkehr dann `ask` für eines davon,
+// am liebsten das zuletzt gezeigte: macOS zeigt nur ein Fenster zugleich. `here`: Er ist schon zurück, sofern das Fenster vorn ist.
+const left = new Set();
+export function askOnReturn(id, { preferred, ask, here = false }, where = {}) {
+  left.add(id);
+  const back = async () => {
+    if (!left.size) return;
+    const prj = left.has(preferred()) ? preferred() : [...left][0];
+    left.clear();
+    selfLocked.clear();
+    const { available, stored } = await stateOf(prj);
+    if (available && stored) await ask(prj);
+  };
+  if (here && (where.focused ?? hasFocus)()) queueMicrotask(back); else whenBack(back, where);
 }
 
 // Begleitet den Passwortdialog eines Projekts.
@@ -38,10 +55,6 @@ export async function touchIdFor({ id, name }, where = {}) {
   let { available, stored } = await stateOf(id);
   let keep = stored;
   const away = () => selfLocked.has(id) || !(where.focused ?? hasFocus)();
-  // Bei zugeklapptem Mac ist der Sensor weg. Darum zählt der Stand bei der Rückkehr, nicht der beim Sperren.
-  const back = () => new Promise((ready) => {
-    whenBack(async () => { ({ available, stored } = await stateOf(id)); if (available && stored) ready(); }, where);
-  });
   let auto = stored; // einmal je Anlauf fragt Touch ID von selbst
   let next = false;
 
@@ -52,6 +65,25 @@ export async function touchIdFor({ id, name }, where = {}) {
     if (r.state === 'invalid') { stored = false; keep = true; return { ...r, error: t('Touch ID muss neu eingerichtet werden. Bitte das Projektpasswort eingeben.') }; }
     return r;
   }
+  // Solange niemand da ist, verdeckt ein Dialog ohne Passwortfeld das Projekt. Bei der Rückkehr kommt der Finger davor, und erst danach
+  // geht der Dialog zu. Liefert null, wenn der Nutzer ihn abbricht, sonst das Ergebnis des Fingers.
+  async function wait(askForm) {
+    let gone = false;
+    let came = null;
+    const extraWhen = new Promise((ready) => {
+      whenBack(() => {
+        if (gone) return;
+        came = (async () => {
+          ({ available, stored } = await stateOf(id)); // zugeklappt ist der Sensor weg: Es zählt der Stand bei der Rückkehr
+          return available && stored ? finger() : {};
+        })();
+        came.then(ready);
+      }, where);
+    });
+    const v = await askForm({ title: t('Projekt „{name}“ ist gesperrt', { name }), icon: 'lock-outline', okLabel: t('Passwort eingeben'), fields: [], note: selfLocked.get(id) ?? '', extraWhen });
+    gone = true;
+    return v && ((await came) ?? {}); // die Eingabetaste ist Rückkehr und Knopf zugleich
+  }
   const form = (opts) => (!available ? opts : {
     ...opts,
     fields: [...opts.fields, { key: 'touchId', label: t('Künftig mit Touch ID öffnen'), type: 'checkbox', value: keep }],
@@ -59,20 +91,20 @@ export async function touchIdFor({ id, name }, where = {}) {
     extraLabel: stored ? t('Touch ID verwenden') : '',
   });
   return {
-    // Erst der Finger, nach jedem Fehlschlag der Dialog. Ist gerade niemand da, wartet der Dialog und drückt bei der Rückkehr selbst
-    // auf „Touch ID verwenden“. true: Der Finger hat das Projekt geöffnet.
+    // Erst der Finger, nach jedem Fehlschlag der Dialog. true: Der Finger hat das Projekt geöffnet.
     async ask(askForm, opts) {
       for (let { error } = opts; ;) {
-        const extraWhen = auto && away() ? back() : null;
-        next ||= auto && available && !extraWhen;
+        const waits = auto && away();
+        next ||= auto && available;
         auto = false;
-        if (next) {
+        if (waits || next) {
           next = false;
-          const r = await finger();
+          const r = waits ? await wait(askForm) : await finger();
+          if (!r) return r;
           if (r.state === 'ok') return true;
           error = r.error ?? '';
         }
-        const v = await askForm(form({ ...opts, error, ...(extraWhen && { extraWhen }) }));
+        const v = await askForm(form({ ...opts, error }));
         if (!v) return v;
         keep = v.touchId ?? keep; // übersteht auch einen zweiten Anlauf nach einem Tippfehler
         if (!v.extra) return v;

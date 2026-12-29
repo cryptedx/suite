@@ -167,7 +167,7 @@ export function createProjectShell(ctx) {
     shownProjectId: () => (projectShown() ? P.active : null),
     unlockProjectFor: (id, info) => unlockFor(id, info),
     // Für einen offenen Reiter, ohne ihn nach vorn zu holen. War der Reiter seit dem Laden der Seite noch nicht vorn, kennt das Fenster das Projekt nicht, dann meldet `open` es an.
-    unlockOpenProject: async (id) => { if (await unlockFor(id, { unlockOnly: true })) await sh.editSession?.open(id); },
+    unlockOpenProject: async (id) => { if (await unlockFor(id, { unlockOnly: true })) { (P.unlockedLeft ??= new Set()).add(id); await sh.editSession?.open(id); } },
     reloadProject: (id) => { sh.dropData(id); },
     deviceStateOf: (prj, dev) => ctx.tabs.find((x) => x.key === tabKey(prj, dev))?.state ?? null,
     adoptLoaded: (st, loaded) => adoptLoaded(st, loaded),

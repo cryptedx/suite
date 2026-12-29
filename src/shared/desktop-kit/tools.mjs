@@ -33,8 +33,8 @@ export function runTool(cmd, args, { cwd = TOOLS_DIR, env = {} } = {}) {
 }
 
 export function toolsCurrent(desktop = TOOLS_DIR) {
-  const { devDependencies } = JSON.parse(fs.readFileSync(path.join(desktop, 'package.json'), 'utf8'));
-  return Object.entries(devDependencies).every(([name, want]) => {
+  const { devDependencies, overrides = {} } = JSON.parse(fs.readFileSync(path.join(desktop, 'package.json'), 'utf8'));
+  return Object.entries({ ...devDependencies, ...overrides }).every(([name, want]) => {
     try { return JSON.parse(fs.readFileSync(path.join(desktop, 'node_modules', name, 'package.json'), 'utf8')).version === want; } catch { return false; }
   });
 }

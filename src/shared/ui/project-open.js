@@ -21,7 +21,8 @@ import { viewStorage } from '../platform/view-storage.js';
 import { setShellTabState } from './shell-tab.js';
 import { descriptionInNameOn } from '../platform/description-in-name.js';
 import { settingsSource } from '../platform/settings.js';
-import { noteSelfLocked } from './touch-id.js';
+import { askOnReturn, noteSelfLocked, touchIdStored } from './touch-id.js';
+import { openDialogCount } from './dialog-frame.js';
 
 export const PROJECT_TAB_ICON = 'home-city-outline';
 export const viewTabIcon = (kind) => (kind ? (kind === 'products' ? PRODUCTS_PANEL.icon : PANELS.find((x) => x.value === kind)?.icon) : null) ?? PROJECT_TAB_ICON;
@@ -592,7 +593,7 @@ ${t('„Nur lesen“ zeigt das Projekt ohne Änderungen. „Übernehmen“ bearb
   }
 
   const lockRuns = new Map();
-  function onProjectLocked(id, data = null, info = null) {
+  function onProjectLocked(id, data = null, info = null, { why = '', here = false } = {}) {
     if (RO || closing.has(id)) return null;
     if (lockRuns.has(id)) return lockRuns.get(id);
     if (Number.isFinite(data?.closedAgoMs)) {
@@ -602,7 +603,7 @@ ${t('„Nur lesen“ zeigt das Projekt ohne Änderungen. „Übernehmen“ bearb
     }
     P.gone?.delete(id);
     if (!P.open.some((o) => o.id === id) || !P.data.has(id)) return null;
-    noteSelfLocked(id);
+    if (!here && isLoaded(id)) { noteSelfLocked(id, why); askIfLeft(id); } // nicht geladen: Der Nutzer öffnet es gerade und sitzt davor
     const run = (async () => {
       ctx.deviceUndo?.forgetProject(id);
       ctx.diagnostics?.projectClosed?.(id);
@@ -625,18 +626,31 @@ ${t('„Nur lesen“ zeigt das Projekt ohne Änderungen. „Übernehmen“ bearb
     lockRuns.set(id, run);
     return run;
   }
+  const askIfLeft = (id, here = false) => { if (routeId(location.hash) !== id) askOnReturn(id, { preferred: () => P.active, ask: askLeft, here }); };
+  async function askLeft(id) {
+    try {
+      if (!(await api.projects.list()).find((x) => x.id === id)?.locked) return; // etwa in einem anderen Fenster entsperrt
+      if (openDialogCount() || !P.open.some((o) => o.id === id)) return;
+      await ctx.unlockOpenProject(id);
+      if (ctx.view === 'projects') await showHome();
+    } catch (e) { setStatus(e.message, e); }
+  }
   function onProjectIdleLock(data) {
     const id = data?.prj;
     if (RO || typeof id !== 'string' || !P.open.some((o) => o.id === id)) return null;
-    setStatus(t('Das Projekt wurde nach {minutes} Minuten ohne Bedienung gesperrt.', { minutes: data.minutes }), 'hint');
-    return onProjectLocked(id);
+    const why = t('Das Projekt wurde nach {minutes} Minuten ohne Bedienung gesperrt.', { minutes: data.minutes });
+    // Mit Touch ID kein Hinweis zum Wegklicken: Der Grund steht im Dialog, und bei der Rückkehr fragt macOS gleich nach dem Finger.
+    touchIdStored(id).then((stored) => { if (!stored) setStatus(why, 'hint'); });
+    P.unlockedLeft?.delete(id);
+    askIfLeft(id);
+    return onProjectLocked(id, null, null, { why });
   }
   const SYNC_MIN_MS = 3000;
   let syncAt = 0;
   let syncRun = null;
   function syncLocks(force = false) {
     if (RO || syncRun) return syncRun;
-    const ids = P.open.map((o) => o.id).filter((id) => P.enc.get(id) !== false && P.data.has(id));
+    const ids = P.open.map((o) => o.id).filter((id) => P.enc.get(id) !== false && (P.data.has(id) || P.unlockedLeft?.has(id))); // auch entsperrt, aber noch nicht wieder geladen
     if (!ids.length || (!force && Date.now() - syncAt < SYNC_MIN_MS)) return null;
     syncAt = Date.now();
     syncRun = (async () => {
@@ -644,7 +658,12 @@ ${t('„Nur lesen“ zeigt das Projekt ohne Änderungen. „Übernehmen“ bearb
       try { list = await api.projects.list(); } catch { return; }
       P.projects = list;
       noteCoverTags(list);
-      for (const id of ids) if (list.find((x) => x.id === id)?.locked) await onProjectLocked(id);
+      const locked = ids.filter((id) => list.find((x) => x.id === id)?.locked);
+      // Ein verdecktes Fenster bekommt keine Ereignisse und erfährt erst jetzt davon. Ohne `force` ist der Nutzer gerade zurückgekommen.
+      for (const id of locked) P.unlockedLeft?.delete(id);
+      // Liegt selbst ein gesperrtes vorn, fragt schon dieses.
+      if (!locked.includes(routeId(location.hash))) for (const id of locked) askIfLeft(id, !force);
+      for (const id of locked) await onProjectLocked(id, null, null, { here: !force });
     })().finally(() => { syncRun = null; });
     return syncRun;
   }
