@@ -172,7 +172,7 @@ export function createMonitor({ discovery, connections, pauseMs = BACKGROUND_PAU
     const own = Object.fromEntries(list.map((x) => [x.id, snap?.monitors && Object.hasOwn(snap.monitors, x.id) ? usable(snap.monitors[x.id]) : null]));
     const lastKeys = new Set(lastAuto.values());
     let pc = {};
-    try { pc = projectChoices() ?? {}; } catch { pc = {}; }
+    try { pc = projectChoices(askProject) ?? {}; } catch { pc = {}; }
     const projOwn = Object.fromEntries(Object.entries(pc).filter(([, v]) => typeof v === 'string' && v));
     const ownKeys = new Set([...Object.values(own), ...Object.values(projOwn)]);
     for (const k of lostSince.keys()) if (k !== chosen && !ownKeys.has(k) && !lastKeys.has(k)) lostSince.delete(k);

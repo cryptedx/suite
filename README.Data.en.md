@@ -45,6 +45,7 @@ No folder and no file in the data folder starts with a dot. Extensions such as `
 │   ├── view.json               view of the user interface (columns, sizes, tabs, search histories …; ARB-41; + view.json.bak)
 │   ├── secure-access.json      legacy credentials of secured IP interfaces (read only, never written again)
 │   ├── interface-apdu.json     last measured maximum APDU length per interface (small note, can be measured again at any time; PRG-1.38)
+│   ├── project-connections.json  chosen connection per project
 │   ├── routing-secure.json     legacy (former project choice for secure routing) – no longer read and left in place
 │   ├── work/uploads/           only during an import: uploaded files, each upload encrypted with a random key, deleted afterwards
 │   ├── work/exports/           finished exports until pickup (also encrypted, deleted afterwards)
@@ -96,6 +97,7 @@ Viewer examples (`build/viewer-examples/`).
 | `editor/` | `settings.json` | settings (language, character set, backups, diagnostics, telegram log, `searchFolders` …) | Editor |
 | `editor/` | `secure-access.json` | legacy credentials of secured interfaces (read only). An old `routing-secure.json` (former project choice for secure routing) is no longer read and left in place | Editor |
 | `editor/` | `interface-apdu.json` | last measured maximum APDU length per KNXnet/IP interface (PRG-1.38): `{ format: 1, entries: { "sn:<serial number>" and "ep:tunnel:<ip>:<port>": { apdu, via: "feature"\|"mgmt", at, serial? } } }` (two entries per interface, `serial` only in the `ep:` entry); only used when the interface does not answer the query; at most 128 entries; a missing or damaged file is silently ignored | Editor |
+| `editor/` | `project-connections.json` | chosen connection per project: `{ "<project>": "tunnel:<ip>:<port>" \| "routing:<network card>" \| "usb:…" \| "cloud:…" }`; no entry = Automatic; kept on closing and locking, removed when the project is deleted; a damaged file counts as empty | Editor |
 | `editor/cache/models/` | `<hash>.<stamp>.mdl` (briefly `….mdl.<process>-<random>.tmp`) | derived application models (v8 serialization, gzip) of the product files from projects **without a password** (from projects with a password nothing is read or stored); `<hash>` = SHA-1 of the product file, `<stamp>` = format, V8 version, checksum of the parser sources and `READER_VERSION` – files of a different stamp do not count and disappear after one day without use. Upper limit 512 MiB for all files together (`OPENKNX_MODEL_DISK_MB`; other stamps first, then oldest first), can be recreated at any time; Settings → General → "Cache" empties them (ARB-40) | Editor |
 | `editor/logs/` | `telegram.log` (+ `.1`), `editor.log` | telegram log; program log of the desktop program | Editor |
 | `devices/` | `devices.json` | managed devices; if the file is damaged, it is set aside and the backup is loaded | Devices |

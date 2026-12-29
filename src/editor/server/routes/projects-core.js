@@ -74,7 +74,7 @@ export function coreRoutes({ app, json, P, projects, upload, lastValues, startOu
       clearTimeout(timer);
     }
     await projects.stopPrepare?.(req.params.prj);
-    const out = projects.removeProject(req.params.prj); lastValues.drop(req.params.prj); app.locals.projectConnections?.forget(req.params.prj); res.json(out); }));
+    const out = projects.removeProject(req.params.prj); lastValues.drop(req.params.prj); app.locals.projectConnections?.remove(req.params.prj); res.json(out); }));
   app.get(`${P}/:prj/last-values`, handle((req, res) => { if (req.query.watch === '1') lastValues.watch(req.params.prj); res.json(lastValues.get(req.params.prj, req.query.since === undefined ? null : req.query.since, req.query.epoch === undefined ? null : String(req.query.epoch))); }));
   app.delete(`${P}/:prj/last-values`, handle((req, res) => res.json({ cleared: lastValues.clear(req.params.prj) })));
   app.post(`${P}/:prj/duplicate`, json, async (req, res) => {

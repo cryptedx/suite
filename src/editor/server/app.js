@@ -409,11 +409,11 @@ export function createServer({ dataDir, ui = { kind: 'none' }, discovery = creat
 
   const connections = createConnectionStore({ file: dataLayout(dataDir).shared.connections, bak: dataLayout(dataDir).shared.connectionsBak, legacyFile: dataLayout(dataDir).editor.settings, legacyBak: dataLayout(dataDir).editor.settingsBak, rename: renameSync });
   app.locals.maxWay = maxWay;
-  const projectConnections = createProjectConnections({ onForget: (prj) => { monitor.forgetProject?.(prj); monitorKeyCache.delete(prj); if (lastValues.selected() === prj) lastValues.select(null); for (const b of monitors?.all?.() ?? []) b.dropProject?.(prj); app.locals.testRuns?.stopProject(prj); } });
+  const projectConnections = createProjectConnections({ file: dataLayout(dataDir).editor.projectConnections, rename: renameSync, isOpen: (prj) => !!projects.editHolder(prj), onForget: (prj) => { monitor.forgetProject?.(prj); monitorKeyCache.delete(prj); if (lastValues.selected() === prj) lastValues.select(null); for (const b of monitors?.all?.() ?? []) b.dropProject?.(prj); app.locals.testRuns?.stopProject(prj); } });
   const monitor = createMonitor({ discovery, connections, ignoreSavedChoice: true, ...(Number.isFinite(timing?.monitor?.deadMs) && { deadMs: timing.monitor.deadMs }) });
   app.locals.monitor = monitor;
   app.locals.projectConnections = projectConnections;
-  monitor.setProjectChoices(() => projectConnections.choices());
+  monitor.setProjectChoices((prj) => projectConnections.choices(prj));
   monitor.setMonitorCloud(projectConnections.monitorCloud);
   monitor.setUsb(usb?.list);
   const keyring = sharedKeyring ?? createKeyringStore({ file: dataLayout(dataDir).shared.keyring, bak: dataLayout(dataDir).shared.keyringBak, lock: dataLayout(dataDir).shared.keyringLock, damaged: dataLayout(dataDir).shared.keyringDamaged, rename: renameSync });
