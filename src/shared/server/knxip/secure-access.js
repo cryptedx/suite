@@ -58,7 +58,29 @@ export function createSecureAccess({ keyring = null, ram = createSecureAccessRam
   ];
   const listOf = async (find, tg) => { try { return accessList((await find(tg)) ?? null).map(({ alternatives: _a, ...a }) => a); } catch { return []; } };
 
+  // Aus dem Projekt zählt ein Zugang erst, wenn er geladen ist, auch ein stillgelegter (loaded: false).
+  const counts = (a, source) => (source === 'project' ? a.loaded === true : a.loaded !== false);
+
+  // Der Code weist die Schnittstelle aus und gilt für alle ihre Zugänge. Sind mehrere bekannt, rät die App nicht.
+  // Einer aus dem Projekt zählt erst, wenn er geladen ist: Vorher hat die Schnittstelle noch einen anderen.
+  async function authCodeOf(tg) {
+    const found = new Set();
+    for (const purpose of ['tunnel', 'management']) {
+      const want = { ...tg, purpose };
+      const lists = await Promise.all(stored.map(async ({ find, source }) => (await listOf(find, want)).filter((a) => counts(a, source))));
+      for (const a of [ram.get(want), ...lists.flat()]) if (a?.authCode) found.add(a.authCode);
+    }
+    return found.size === 1 ? [...found][0] : null;
+  }
+  async function withAuthCode(tg, list) {
+    if (!list.some((a) => a && !a.authCode)) return list;
+    const authCode = await authCodeOf(tg);
+    if (authCode) for (const a of list) if (a) a.authCode ||= authCode;
+    return list;
+  }
+
   return {
+    authCodeOf,
     async resolve(tg) {
       const all = [];
       const own = !!ram.get(tg);
@@ -70,9 +92,11 @@ export function createSecureAccess({ keyring = null, ram = createSecureAccessRam
           else if (!twin.tunnels?.length && a.tunnels?.length) twin.tunnels = a.tunnels;
         }
       }
+      const entered = fromRam(tg);
+      await withAuthCode(tg, [...all, entered]);
       const usable = withoutReserved(all);
       const fixed = tg?.purpose === 'management' ? null : tg?.tunnelUser ?? null;
-      const found = accessChain([...usable.filter((a) => !a.demoted), fromRam(tg), ...usable.filter((a) => a.demoted)].filter((a) => a && (fixed === null || a.user === fixed)));
+      const found = accessChain([...usable.filter((a) => !a.demoted), entered, ...usable.filter((a) => a.demoted)].filter((a) => a && (fixed === null || a.user === fixed)));
       if (!found) {
         // Fest gewählt, aber reserviert: melden statt nach dem Zugang fragen
         if (fixed !== null && all.some((a) => a.user === fixed && !usable.includes(a))) ram.forget(tg); else ram.miss(tg);
@@ -84,13 +108,21 @@ export function createSecureAccess({ keyring = null, ram = createSecureAccessRam
       if (reservedTunnels.length) found.reservedTunnels = reservedTunnels;
       return found;
     },
+    // Ist für einen Tunnel dieser Schnittstelle ein Zugang bekannt? Fragt nie nach einem. Einer aus dem Projekt zählt erst,
+    // wenn er geladen ist, sonst ließe sich eine neue Schnittstelle nicht über sich selbst in Betrieb nehmen.
+    async knows(tg) {
+      const want = { ...tg, purpose: 'tunnel' };
+      if (ram.get(want)) return true;
+      for (const { find, source } of stored) if ((await listOf(find, want)).some((a) => a.user >= 2 && counts(a, source))) return true;
+      return false;
+    },
     async candidates(tg) {
       const want = { ...tg, purpose: 'tunnel' };
       const out = [];
-      for (const [find, source] of [[tg?.serial ? fromProject : () => null, 'project'], [fromKeyring, 'keyring']]) {
+      for (const [find, source] of [[(x) => ram.get(x), 'dialog'], [tg?.serial ? fromProject : () => null, 'project'], [fromKeyring, 'keyring']]) {
         for (const a of await listOf(find, want)) if (Number.isInteger(a.user) && a.password) out.push({ user: a.user, password: a.password, authCode: a.authCode ?? null, ...(a.tunnels?.length && { tunnels: a.tunnels }), ...(a.reserved && { reserved: true }), source });
       }
-      return accessList(accessChain(withoutReserved(out))).map(({ alternatives: _a, ...a }) => a);
+      return accessList(accessChain(withoutReserved(await withAuthCode(tg, out)))).map(({ alternatives: _a, ...a }) => a);
     },
     // Bekannte Tunnel ohne Zugangsdaten, für die feste Auswahl
     async tunnels(tg) {

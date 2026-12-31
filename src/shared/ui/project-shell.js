@@ -1,12 +1,15 @@
 import { openParamPageByNames, openParamPageOfGroup, openDeviceTabIn } from './param-page-open.js';
 import { deviceLabel } from '../core/device-label.js';
 import { catalogDevices } from '../core/catalog-updates.js';
+import { redrawPropsAfterSave } from './deferred-redraw.js';
 import { appName } from '../core/meta.js';
 import { ApiError } from '../platform/api-client.js';
 import { createLinkDrag } from './link-drag.js';
 import { lineOf, nextFreeAddress } from '../core/topology.js';
 import { productSchemaLock } from './schema-lock.js';
 import { createProgramOps } from './program-ops.js';
+import { createGuard } from './guard.js';
+import { createGuardOffer } from './guard-panel.js';
 import { deviceBusyText } from './device-busy-note.js';
 import { openDialogCount } from './dialog-frame.js';
 import { isDevSel } from './project-kit.js';
@@ -26,6 +29,7 @@ import { createProjectLinks } from './project-links.js';
 import { createProjectTreeActions } from './project-tree-actions.js';
 import { createProjectClipboard } from './project-clipboard.js';
 import { createProjectTopologyEdit } from './project-topology-edit.js';
+import { createCatalogJump } from './catalog-jump.js';
 import { createProjectPropsTabs } from './project-props-tabs.js';
 import { createProjectAdvanced } from './project-advanced.js';
 import { createProjectDeviceProps } from './project-device-props.js';
@@ -52,7 +56,7 @@ export function createProjectShell(ctx) {
   ctx.panesSwapped = (prj) => !!P.data.get(prj)?.swapped;
   const RO = !!ctx.config.features?.singleProject;
   if (!RO && api.diagnostics?.device?.program) {
-    ctx.programOps = createProgramOps(ctx, { onFinished: (prj) => refreshAfterProgram(prj), readOnly: (prj) => !!sh.editSession && !sh.editSession.isHolder(prj) });
+    ctx.programOps = createProgramOps(ctx, { onFinished: (prj) => { ctx.guard?.afterProgram(prj, { running: () => ctx.programOps.state({ project: prj }).running }); return refreshAfterProgram(prj); }, readOnly: (prj) => !!sh.editSession && !sh.editSession.isHolder(prj) });
     ctx.programOps.subscribe(() => sh.syncDeviceBusy?.());
     ctx.deviceBusyText = (prj, dev) => deviceBusyText(sh.deviceBusy?.(prj, dev));
     ctx.onProgramQueue = () => ctx.programOps.refresh();
@@ -77,6 +81,10 @@ export function createProjectShell(ctx) {
     transfer: null,
     noAppEls: null,
   };
+  if (!RO && api.guard) {
+    ctx.guard = createGuard({ api: api.guard, say: (m) => ctx.setStatus(m) });
+    document.querySelector('.shell-body')?.before(createGuardOffer(ctx.guard, { nameOf: (prj) => P.open.find((o) => o.id === prj)?.name ?? '' }).node);
+  }
   let statusSeq = 0;
   let lastMsg = '';
   const setStatus = (m, err) => { statusSeq++; lastMsg = err ? '' : m; return ctx.setStatus(m, err); };
@@ -252,6 +260,14 @@ export function createProjectShell(ctx) {
       if (!d?.project || !P.open.some((o) => o.id === d.id)) return null;
       const entries = new Map((d.catalog ?? []).map((e) => [e.id, e]));
       return { id: d.id, name: d.project.name, devices: catalogDevices(d.project.devices, entries, (a) => appName(a, ctx.config?.lang?.())) };
+    },
+    openCatalogDevice: createCatalogJump({ P, clearFocus: (prj, dev) => sh.clearDeviceFocus(ctx.deviceStateOf(prj, dev), false), go: (hash) => { location.hash = hash; } }),
+    // Frisch Geladenes bietet das Gerät sofort zum Aktualisieren an.
+    globalCatalogLoaded: (products) => {
+      const known = P.globalLoaded;
+      P.global = products;
+      P.globalLoaded = true;
+      if (known && ctx.view !== 'catalog') redrawPropsAfterSave(ctx);
     },
     addProjectDevices: (id, opts) => addDevices(P.data.get(id), opts),
     ...(RO && { openProjectFiles, openProjectDeviceAt, openProjectPicker: () => pickInput.click(), pageLinkFor, extensionLinkFor }),

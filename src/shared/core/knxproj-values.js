@@ -2,6 +2,7 @@ import { initialValues, paramDefaults, restoreValues, restoreOverlay, requireDev
 import { activeParamRefs } from './active-refs.js';
 import { checkValue, valueWarning } from './upgrade.js';
 import { paramStored, zeroTerminated } from './charset.js';
+import { maskedValue } from './share-secrets.js';
 import { comKey } from './group-addresses.js';
 import { unpadIds, resolveModelKey } from './id-zeros.js';
 import { colorParts, colorRepair, colorRepairCandidate } from './format.js';
@@ -91,7 +92,7 @@ export function importDeviceValues(model, device, { defaults, charset, path = 'o
     const type = model.types?.[mp.type];
     const why = checkValue(type, p.value, reasonT);
     const firstOfKey = !Object.hasOwn(saved, key);
-    if (why && !adoptable(type, why, p.value)) { stats.invalid++; invalid.push({ ref: p.refId, value: p.value, reason: why.key, reasonParams: why.params }); continue; }
+    if (why && !adoptable(type, why, p.value)) { stats.invalid++; invalid.push({ ref: p.refId, value: maskedValue(mp, type, p.value), reason: why.key, reasonParams: why.params }); continue; }
     stats.applied++;
     const value = importValue(type, p.value);
     if (firstOfKey) saved[key] = value;
@@ -109,7 +110,8 @@ export function importDeviceValues(model, device, { defaults, charset, path = 'o
       const type = paramType(model, o.key);
       const active = set?.has(o.key);
       if (active && sameValue(type, cur[o.key], o.value)) continue;
-      outside.push({ ref: o.ref, value: o.value, reason: o.reason, reasonParams: o.reasonParams, ...(active && { effective: cur[o.key] }) });
+      const shown = (v) => maskedValue(model.params[o.key], type, v);
+      outside.push({ ref: o.ref, value: shown(o.value), reason: o.reason, reasonParams: o.reasonParams, ...(active && { effective: shown(cur[o.key]) }) });
     }
   }
   stats.outside = outside.length;

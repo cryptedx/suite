@@ -1,6 +1,6 @@
 // Abgleich im Reiter „Katalog“: Knöpfe, Haken, Spalten „Im Projekt“ und „Online-Status“, Streifen der Product Search Database, Fußzeile.
 // Netz nur auf Klick. Projekt und Bus bleiben unverändert. Die Regeln stehen in ../core/catalog-updates.js
-import { LOADABLE, SOURCE, appOf, assignDevices, bestOffer, freeDownloads, knxOffer, lookupKey, makerNumber, openknxOffer, orderKey, productSearchOffer, quotaAt, splitByQuota, stateOf } from '../core/catalog-updates.js';
+import { LOADABLE, SOURCE, appOf, assignDevices, bestOffer, devicesBehind, freeDownloads, knxOffer, lookupKey, makerNumber, openknxOffer, orderKey, productSearchOffer, quotaAt, splitByQuota, stateOf } from '../core/catalog-updates.js';
 import { etsVersion } from '../core/format.js';
 import { makerIconId } from '../core/meta.js';
 import { ask, messageBlocks } from './dialog.js';
@@ -26,12 +26,12 @@ function resetText(q) {
   return t('Um {zeit} Uhr gibt es wieder {n}.', { zeit: d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }), n: q.limit });
 }
 
-// p: { host, api, rows, project, openknx, productSearch, lang, importFiles, importBusy, onStatus, redraw, signal }
+// p: { host, api, rows, project, onDevice, openknx, productSearch, lang, importFiles, importBusy, onStatus, redraw, signal }
 export function createCatalogUpdates(p) {
   const q = (id) => p.host.querySelector(`#${id}`);
   const S = {
     checked: false, busy: null, note: '', only: false, open: false, project: null, projectSig: '', rev: 0, gen: 0,
-    addresses: new Map(), missing: [], tops: new Map(), info: new Map(), makers: new Map(),
+    addresses: new Map(), devicesByRow: new Map(), behind: 0, missing: [], tops: new Map(), info: new Map(), makers: new Map(),
     found: new Map(), unlisted: new Set(), openknxMissing: false, openknxItems: [], searched: new Map(), quota: null,
     on: new Set(), offered: new Set(), files: new Map(), done: new Map(), have: new Set(), loadedApps: new Set(), checking: false, stale: false,
   };
@@ -41,7 +41,7 @@ export function createCatalogUpdates(p) {
   let dead = false;
 
   const projectNow = () => p.project?.() ?? null;
-  const signatureOf = (prj) => (prj ? JSON.stringify([prj.id, prj.name, prj.devices.map((d) => [d.appId, d.address, d.order, d.maker])]) : '');
+  const signatureOf = (prj) => (prj ? JSON.stringify([prj.id, prj.name, prj.devices.map((d) => [d.id, d.label, d.appId, d.address, d.order, d.maker])]) : '');
   const productOf = (r) => {
     const app = r.missing ? { base: r.base, v: r.v } : appOf(r.app?.id);
     return app && { ...app, order: r.order, maker: r.missing ? r.maker : r.p.manufacturerId };
@@ -51,13 +51,14 @@ export function createCatalogUpdates(p) {
   // Zuordnung zum offenen Projekt; bei jedem Zeichnen geprüft, weil Projekte nebenher wechseln.
   function assign() {
     const rows = p.rows();
-    const { addresses, missing } = assignDevices(rows.map((r) => ({ key: r.key, appId: r.app?.id, order: r.order })), S.project?.devices ?? []);
+    const { addresses, devicesByRow, missing } = assignDevices(rows.map((r) => ({ key: r.key, appId: r.app?.id, order: r.order })), S.project?.devices ?? []);
     S.addresses = addresses;
+    S.devicesByRow = devicesByRow;
     // Nennt die Projektdatei nur die Kennung des Herstellers, hilft der Name aus dem Katalog.
     const names = new Map(rows.filter((r) => r.p.manufacturerId !== 'M-00FA').map((r) => [r.p.manufacturerId, r.manufacturer]));
     S.missing = missing.map((m) => (m.manufacturer === m.maker ? { ...m, manufacturer: names.get(m.maker) ?? m.maker } : m)).map((m) => ({
       key: m.key, missing: true, base: m.base, v: m.v, maker: m.maker, manufacturer: m.manufacturer, name: m.name, order: m.order ?? '', medium: m.medium ?? '', appName: m.appName ?? '',
-      version: etsVersion(m.v), versionNum: m.v, added: '', secure: m.secure ? 'Secure' : '', path: [m.manufacturer], schema: '', addresses: m.addresses,
+      version: etsVersion(m.v), versionNum: m.v, added: '', secure: m.secure ? 'Secure' : '', path: [m.manufacturer], schema: '', addresses: m.addresses, devices: m.devices,
     }));
     S.tops = new Map();
     S.have = new Set();
@@ -81,6 +82,7 @@ export function createCatalogUpdates(p) {
 
   function judge() {
     S.info = new Map();
+    S.behind = 0;
     S.makers = new Map();
     const open = new Map();
     nameMakers();
@@ -95,7 +97,9 @@ export function createCatalogUpdates(p) {
       if (LOADABLE.has(state) && S.done.get(online.id)?.some((k) => S.have.has(k))) state = r.missing ? 'superseded' : 'current';
       if (state === 'current' && S.loadedApps.has(`${x.base}_${x.v}`)) state = 'loaded';
       const offer = LOADABLE.has(state) ? online : null;
-      S.info.set(r.key, { state, online, offer, product: x });
+      const behind = r.missing ? null : devicesBehind(S.devicesByRow.get(r.key), S.tops.get(x.base));
+      S.info.set(r.key, { state, online, offer, product: x, behind });
+      S.behind += behind?.devices.length ?? 0;
       if (offer) open.set(offer.id, open.get(offer.id) || inProject(r));
     }
     // Vorab angehakt ist, was das Projekt braucht. Ein abgewählter Haken kommt nicht von selbst zurück.
@@ -117,7 +121,9 @@ export function createCatalogUpdates(p) {
   }
 
   const inProject = (r) => !!(r.missing ? r.addresses.length : S.addresses.has(r.key));
-  const isOpen = (r) => !['current', 'superseded'].includes(S.info.get(r.key)?.state ?? 'current');
+  // Was die Zeile zeigt: Neueres aus dem Netz geht vor, danach Geräte mit älterer Version, sonst der Vergleich mit den Online-Quellen.
+  const shownState = (r) => { const i = S.info.get(r.key); return i?.behind && i.state !== 'newer' ? 'behind' : i?.state ?? 'current'; };
+  const isOpen = (r) => !['current', 'superseded'].includes(shownState(r));
   const passes = (r) => (!S.only || !S.project || inProject(r)) && (!S.open || !S.checked || isOpen(r));
 
   // Vergleich mit den gespeicherten Listen, ohne Netz.
@@ -208,6 +214,8 @@ export function createCatalogUpdates(p) {
     if (signal.aborted) return null;
     return r;
   }
+  // Geladen heißt nur: liegt im Katalog. Wie viele Geräte des Projekts noch eine ältere Version benutzen, steht in der Fußzeile dabei.
+  const behindNote = () => (S.behind ? tn(S.behind, '1 Gerät im Projekt kann auf eine Version aus dem Katalog aktualisiert werden.', '{n} Geräte im Projekt können auf eine Version aus dem Katalog aktualisiert werden.') : '');
   const finishCheck = () => {
     if (dead) return;
     S.checked = true;
@@ -380,9 +388,18 @@ export function createCatalogUpdates(p) {
     b.addEventListener('click', (e) => { e.stopPropagation(); onClick(); });
     return b;
   };
+  const searchLink = (r) => link(t('Weiter suchen'), t('In der KNX Product Search Database suchen'), () => searchFurther(r));
+  function behindParts(r, i) {
+    const { devices, versions, top } = i.behind;
+    return [icon('arrow-up-circle-outline', 'is-newer'), el('b', '', { text: tn(devices.length, 'Update für 1 Gerät', 'Update für {n} Geräte') }),
+      el('span', '', { text: ` · V${versions.map(etsVersion).join(', V')} → V${etsVersion(top)}` }),
+      ...(i.state === 'notFound' && p.productSearch?.() ? [document.createTextNode(' · '), searchLink(r)] : []),
+      ...(i.state === 'notFoundAnywhere' ? [document.createTextNode(` · ${t('Auch dort nicht gefunden')}`)] : [])];
+  }
   function stateParts(r) {
     const i = S.info.get(r.key);
     if (!i) return [document.createTextNode(t('Keine Applikation'))];
+    if (shownState(r) === 'behind') return behindParts(r, i);
     const from = i.online ? ` · ${SOURCE[i.online.source]}` : '';
     const text = (s) => el('span', '', { text: s });
     switch (i.state) {
@@ -397,19 +414,32 @@ export function createCatalogUpdates(p) {
       case 'notChecked': return [icon('help-circle-outline', 'is-quiet'), text(t('Noch nicht geprüft'))];
       case 'notFoundAnywhere': return [icon('magnify-close', 'is-quiet'), text(t('Auch dort nicht gefunden'))];
       case 'notFound': return [icon('magnify', 'is-quiet'), text(p.productSearch?.() ? `${t('Nicht gefunden')} · ` : t('Nicht gefunden')),
-        ...(p.productSearch?.() ? [link(t('Weiter suchen'), t('In der KNX Product Search Database suchen'), () => searchFurther(r))] : [])];
+        ...(p.productSearch?.() ? [searchLink(r)] : [])];
       default: return [icon('check'), text(t('Aktuell'))];
     }
   }
   function stateCell(r) {
     const td = el('td', 'online-state', {}, ...stateParts(r));
-    td.title = td.textContent;
+    const behind = S.info.get(r.key)?.behind;
+    td.title = behind ? [td.textContent, ...behind.devices.map((d) => `${d.address}: V${etsVersion(d.v)}`)].join('\n') : td.textContent;
     return td;
   }
 
-  const RANK = ['newer', 'missing', 'notFound', 'notFoundAnywhere', 'notChecked', 'unclear', 'loaded', 'superseded', 'current'];
-  const sortValue = (r, key) => (key === 'online' ? RANK.indexOf(S.info.get(r.key)?.state ?? 'current') : addressText(r));
+  const RANK = ['newer', 'missing', 'behind', 'notFound', 'notFoundAnywhere', 'notChecked', 'unclear', 'loaded', 'superseded', 'current'];
+  const sortValue = (r, key) => (key === 'online' ? RANK.indexOf(shownState(r)) : addressText(r));
   const addressText = (r) => (r.missing ? r.addresses : S.addresses.get(r.key) ?? []).join(', ');
+  // Jede Adresse führt zu ihrem Gerät im Projekt. Die Zeile bleibt dabei, wie sie ist.
+  function addressCell(r) {
+    const devices = (r.missing ? r.devices : S.devicesByRow.get(r.key)) ?? [];
+    const prj = S.project?.id;
+    // Eine schmale Spalte schneidet lange Listen ab.
+    const all = devices.length > 1 ? `\n${addressText(r)}` : '';
+    return el('td', '', {}, ...(devices.length ? devices.flatMap((d, i) => {
+      const b = el('button', 'cat-link', { type: 'button', text: d.address, title: t('{name} im Projekt öffnen', { name: d.label ?? d.address }) + all });
+      b.addEventListener('click', (e) => { e.stopPropagation(); p.onDevice?.(prj, d.id); });
+      return i ? [document.createTextNode(', '), b] : [b];
+    }) : [document.createTextNode('–')]));
+  }
 
   function drawStrip() {
     const strip = q('catalog-quota');
@@ -442,7 +472,8 @@ export function createCatalogUpdates(p) {
       foot.replaceChildren(el('span', '', { text: S.busy.text }), ...(S.busy.fraction === null ? [] : [el('div', 'online-bar', {}, fill)]), ...(S.busy.stoppable ? [stop] : []));
       return;
     }
-    foot.replaceChildren(...(S.note ? [el('span', '', { text: S.note })] : []),
+    const behind = behindNote();
+    foot.replaceChildren(...(S.note ? [el('span', '', { text: S.note })] : []), ...(behind ? [el('span', '', { text: behind })] : []),
       ...(S.checked ? [link(t('Online-Liste auffrischen'), S.project ? t('Holt die Listen der Hersteller aus deinem Projekt neu. Passiert nur auf diesen Klick.') : t('Holt die Listen der Hersteller aus deinem Katalog neu. Passiert nur auf diesen Klick.'), refresh)] : []));
   }
   function drawButtons() {
@@ -464,9 +495,9 @@ export function createCatalogUpdates(p) {
   return {
     reload: recompute, syncProject, projectChanged: () => signatureOf(projectNow()) !== S.projectSig,
     draw() { drawButtons(); drawStrip(); drawFoot(); },
-    columns: () => ({ inProject: !!S.project, online: S.checked }),
+    columns: () => ({ inProject: !!S.project, online: S.checked || S.behind > 0 }),
     extraRows: () => (S.checked ? S.missing : []),
-    passes, box, stateCell, addressText, sortValue,
+    passes, box, stateCell, addressCell, sortValue,
     badge: (maker) => S.makers.get(maker) ?? 0,
     toggle(r) { const o = S.info.get(r.key)?.offer; if (!o || S.busy) return; if (S.on.has(o.id)) S.on.delete(o.id); else S.on.add(o.id); changed(); },
     signature: () => [S.rev, S.projectSig],

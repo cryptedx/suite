@@ -5,10 +5,11 @@ import fs from 'node:fs';
 import { APP_ID, APP_NAME, SUITE_PORT, suitePaths } from '../../src/suite/desktop/launch.mjs';
 import { suiteStufeSvg } from '../../src/suite/desktop/symbol.mjs';
 import { GREEN } from '../../src/shared/desktop-kit/werkzeug-zeichen.mjs';
-import { channelOf, createUpdateCheck } from '../../src/shared/server/suite/update-check.js';
+import { createUpdateCheck } from '../../src/shared/server/suite/update-check.js';
 import { PORTS } from '../../src/shared/core/ports.js';
 import { APP, orte } from '../../nightly/tausch.mjs';
 import { appPackage } from '../../scripts/suite/build-desktop.mjs';
+import { buildChannel } from '../../scripts/shared/build.js';
 
 const { build } = JSON.parse(fs.readFileSync(new URL('../../src/suite/desktop/package.json', import.meta.url), 'utf8'));
 
@@ -34,6 +35,6 @@ test('eigene Symbolfarbe', () => {
 });
 
 test('ohne Kanal fragt die App nicht nach offiziellen Updates', () => {
-  const pruefung = createUpdateCheck({ channel: channelOf('', {}), distribution: 'mac', current: '2026.12.27-1958' });
+  const pruefung = createUpdateCheck({ channel: buildChannel({ OPENKNX_CHANNEL: '' }), distribution: 'mac', current: '2026.12.27-1958' });
   assert.equal(pruefung.state().enabled ?? false, false);
 });

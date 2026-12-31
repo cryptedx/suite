@@ -4,6 +4,8 @@
 
 The OpenKNX Suite is a collection of programs for KNX and OpenKNX devices. You can use it as a program on your computer or as a Docker image.
 
+**Local use only:** The OpenKNX Suite is a local project. It must never be reachable from the internet. How to report security problems confidentially: [SECURITY.md](SECURITY.md).
+
 ## What is included?
 
 - **OpenKNX Editor** is an alternative to the official ETS. You can edit KNX projects (`.knxproj`) with the familiar parameter view, program devices over KNXnet/IP and check the bus with the diagnostic tools. The Editor follows the ETS closely and saves your projects in a compatible way, so you can go back to the ETS at any time.
@@ -45,11 +47,19 @@ The command removes the quarantine flag that macOS attaches to the file on downl
 
 ## Linux
 
-The program is an AppImage (the zip contains `OpenKNX Suite.AppImage`).
+For Linux (x64) there are two packages: `.deb` (Debian, Ubuntu) and `.rpm` (Fedora). Download the one you need and install it from the download folder:
 
-1. Extract the zip and make the AppImage executable if needed: `chmod +x "OpenKNX Suite.AppImage"`.
-2. An AppImage no longer needs `libfuse2`, only FUSE (present on current distributions, `fusermount3`). Without FUSE, start it with `--appimage-extract-and-run`.
-3. For USB devices you must be a member of the group `dialout` (on Arch, Fedora and openSUSE it may be called `uucp`). Log in again afterwards.
+```sh
+sudo apt install ./OpenKNX-Suite-<version>-linux-x86_64.deb     # Debian, Ubuntu
+sudo dnf install ./OpenKNX-Suite-<version>-linux-x86_64.rpm     # Fedora
+```
+
+Afterwards the application menu shows "OpenKNX Suite" and one entry each for the Editor, the Device Manager and Virtual.
+
+- **New version:** the program tells you about it. "Download and install" fetches the new package, "Restart now" installs it; your system asks for the administrator password. If that is not possible on your system, download the package yourself and install it with the same command. Your data is kept.
+- **Removing:** `sudo apt remove openknx-suite` or `sudo dnf remove openknx-suite`. Your data is kept.
+- **USB devices:** the package grants the logged-in user access to the KNX USB interfaces and to the serial ports of the OpenKNX devices. Re-plug a device after installing. If it still cannot be opened, join the group `dialout` (`uucp` on some distributions) and log in again.
+- **Used the AppImage before?** There is no AppImage any more, and an existing one no longer reports new versions. The package does not touch it. To get rid of it, delete the file and, if present, `~/.local/share/applications/openknx-suite.desktop`. The package uses the same data.
 
 ## Docker
 
@@ -143,7 +153,7 @@ All settings are environment variables. Instead of `1` you can also use `true` a
 | `OPENKNX_PASSWORD` | password for all programs | random at every start, the log shows it |
 | `OPENKNX_INSECURE` | `1`: start without a password, all programs open (only as a deliberate exception) | off |
 | `OPENKNX_HOST` | optional: IP address of the network interface the port is bound to, e.g. `192.168.1.10` | `0.0.0.0` (all interfaces) |
-| `OPENKNX_ALLOWED_HOSTS` | switches the DNS-rebinding protection on and names the allowed host names, separated by commas (IP addresses and `localhost` always work); without it any name works | – |
+| `OPENKNX_ALLOWED_HOSTS` | switches the DNS-rebinding protection on and names the allowed host names, separated by commas (IP addresses and `localhost` always work); without it any name works with a password, and only IP addresses and `localhost` without one | – |
 | `OPENKNX_ALLOWED_PEERS` | networks in CIDR notation that may connect, separated by commas, e.g. `192.168.1.0/24,fd00::/8`; everyone else gets 403 | `0.0.0.0/0,::/0` (anyone) |
 | `OPENKNX_ALLOWED_PROXIES` | addresses or networks of the reverse proxies in front of the container, separated by commas, e.g. `127.0.0.1`; only from them do `X-Forwarded-For` and `X-Forwarded-Proto` count | – (no proxy) |
 | `OPENKNX_VIRTUAL_ROUTING` | `1` or `0`: OpenKNX Virtual connects to the real KNX bus (KNXnet/IP routing) or not; takes effect only once you switch Virtual on in the administration, and again after every restart; never changes the saved setting of Virtual; empty: the setting applies | off (the setting of Virtual, default off) |

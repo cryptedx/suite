@@ -192,6 +192,8 @@ export function createExtensionContext({ ctx, st, ext, shared = createSharedEntr
   };
 
   const serverTask = {
+    // false: Der Nutzer will bei eingeschaltetem Sicherheitsmodus doch nicht
+    ready: async () => (await ctx.guard?.beforeProgram(st.prj)) !== false,
     start(action, payload) {
       const blocked = device.busy();
       if (blocked) throw Object.assign(new Error(deviceBusyText(blocked)), { code: 'busy' });

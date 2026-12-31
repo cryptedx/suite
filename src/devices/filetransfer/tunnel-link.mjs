@@ -6,7 +6,7 @@ import {
 import { createTunnelEngine, TUNNEL_TIMING } from '../../shared/server/knxip/tunnel-engine.js';
 import { parseAddress, parseLData } from '../../shared/core/line-scan.js';
 import { openSecureSocket } from '../../shared/server/knx-secure/ip-secure-tunnel.js';
-import { tryAccesses, closeSecure } from '../../shared/server/knx-secure/secure-attempts.js';
+import { tryAccesses, closeSecure, speaksPlainOnly } from '../../shared/server/knx-secure/secure-attempts.js';
 import { openTcpSocket } from '../../shared/server/knxip/tcp-socket.js';
 import { tunnelOccupancy } from '../../shared/server/knxip/tunnel-occupancy.js';
 import { TCP_ROUTE_BACK_HPAI } from '../../shared/server/knx-secure/ip-secure-wire.js';
@@ -53,6 +53,7 @@ export function connectionTargetOf(state, { ia = null } = {}) {
     hostIa: ifaceIa !== null ? iaText(ifaceIa) : null,
     apdu: Number.isInteger(dev?.tunnelling?.maxApdu) ? dev.tunnelling.maxApdu : null,
     deviceIa: ifaceIa,
+    tunnelVersion: (dev?.families ?? []).find((f) => f.id === FAMILY.TUNNELLING)?.version ?? null,
   };
 }
 
@@ -85,6 +86,11 @@ async function openTunnelLinkOne({ target, createSocket = (o) => dgram.createSoc
   const secured = target.secured || !!target.tunnelUser;
   if (udpOnly && (secured || securedKeys.has(target.key))) throw new TunnelError('secureNeedsTcp');
   if (secured) return viaSecure(await needAccess());
+  // Ein bekannter Zugang geht vor der Angabe aus der Suche. Ungesichert dann nur, wer ausdrücklich UDP wählt.
+  if (!udpOnly && await secureAccess?.knows?.(target)) {
+    const access = await needAccess();
+    return viaSecure(access).catch((e) => { throw speaksPlainOnly(e, target) ? new TunnelError('secureExpected') : e; });
+  }
   if (securedKeys.has(target.key)) {
     const access = (await secureAccess?.resolve(target)) ?? null;
     if (access) return viaSecure(access);

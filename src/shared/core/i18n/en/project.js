@@ -651,8 +651,6 @@ export default {
   'Schlüsselbund mit Passwort schützen': 'Protect keyring with password',
   'Die exportierte Datei wird mit diesem Passwort verschlüsselt.': 'The exported file is encrypted with this password.',
   'Gerätezertifikate (FDSK) mitexportieren': 'Export device certificates (FDSK) as well',
-  'Passwort anzeigen': 'Show password',
-  'Passwort verbergen': 'Hide password',
   'Schlüsselbund exportiert.': 'Keyring exported.',
   'Das Passwort darf nur ASCII-Zeichen enthalten.': 'The password may contain ASCII characters only.',
   'Gerätezertifikat': 'Device Certificate',

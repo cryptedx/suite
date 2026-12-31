@@ -14,8 +14,10 @@ const STATES = { 0: 'ok', 10: 'cancelled', 11: 'unavailable', 12: 'invalid' }; /
 
 export function createHelper(file, log = () => {}) {
   const running = new Set();
-  const run = (command, input = {}) => new Promise((resolve) => {
+  const run = (command, input = {}, signal = null) => new Promise((resolve) => {
     const child = spawn(file, [command]);
+    const abort = () => child.kill();
+    signal?.addEventListener('abort', abort, { once: true });
     const out = [];
     const err = [];
     running.add(child);
@@ -23,10 +25,11 @@ export function createHelper(file, log = () => {}) {
     child.stderr?.on('data', (b) => err.push(b));
     child.stdin?.on('error', () => {});
     child.on('error', () => { running.delete(child); resolve({ state: 'unavailable' }); });
-    child.on('close', (code, signal) => {
+    child.on('close', (code, killed) => {
       running.delete(child);
-      const state = signal ? 'cancelled' : STATES[code] ?? 'unavailable'; // Signal: Zeit abgelaufen, App beendet oder Absturz
-      if (signal || ![0, 10, 11].includes(code)) log(`Touch ID: ${command} endet mit ${signal ?? code} ${Buffer.concat(err).toString('utf8').trim().slice(0, 300)}`);
+      signal?.removeEventListener('abort', abort);
+      const state = killed ? 'cancelled' : STATES[code] ?? 'unavailable'; // Signal: gewollter Abbruch (`signal`), Zeit abgelaufen, App beendet oder Absturz
+      if (!signal?.aborted && (killed || ![0, 10, 11].includes(code))) log(`Touch ID: ${command} endet mit ${killed ?? code} ${Buffer.concat(err).toString('utf8').trim().slice(0, 300)}`);
       resolve({ state, out: Buffer.concat(out).toString('utf8') });
     });
     child.stdin?.end(JSON.stringify(input));
@@ -34,11 +37,25 @@ export function createHelper(file, log = () => {}) {
   return { run, stop: () => { for (const child of running) child.kill(); } };
 }
 
-export function createTouchId({ helper, file, unlockProject }) {
+export function createTouchId({ helper, file, unlockProject, watchSpace = () => () => {} }) {
   const read = () => { try { return new Map(Object.entries(JSON.parse(fs.readFileSync(file, 'utf8')))); } catch { return new Map(); } };
   const write = (entries) => writeFileAtomicDurable(file, JSON.stringify(Object.fromEntries(entries)), { mode: 0o600 });
   const forget = (prj) => { const entries = read(); if (entries.delete(prj)) write(entries); };
-  let asking = false;
+  let asking = null; // { prj, cancelled, window }: Es gibt nur ein Fenster von macOS zugleich
+  async function ask(prj, command, input, then = () => ({ state: 'ok' })) {
+    if (asking) return { state: 'cancelled' };
+    const me = asking = { prj, cancelled: false, window: null };
+    let unwatch = () => {};
+    try {
+      try { unwatch = watchSpace(() => me.window.abort()); } catch { /* dann zieht das Fenster nicht um, der Finger zählt trotzdem */ }
+      let state, out;
+      do {
+        me.window = new AbortController();
+        ({ state, out } = await helper.run(command, input, me.window.signal));
+      } while (state === 'cancelled' && me.window.signal.aborted && !me.cancelled);
+      return state === 'ok' ? await then(out) : { state };
+    } finally { asking = null; unwatch(); }
+  }
   return {
     async state(prj) {
       return { available: (await helper.run('available')).state === 'ok', stored: read().has(prj) };
@@ -56,15 +73,22 @@ export function createTouchId({ helper, file, unlockProject }) {
     async unlock(prj, { name, lang }) {
       const entry = read().get(prj);
       if (!entry) return { state: 'invalid' };
-      if (asking) return { state: 'cancelled' };
-      asking = true;
-      try {
-        const { state, out } = await helper.run('open', { project: prj, entry, ...touchIdTexts(name, lang) });
-        if (state !== 'ok') return { state };
+      return ask(prj, 'open', { project: prj, entry, ...touchIdTexts(name, lang) }, async (out) => {
         const result = await unlockProject(prj, out, lang);
         if (result.state === 'invalid') forget(prj);
         return result;
-      } finally { asking = false; }
+      });
+    },
+    // Nur ein Ja mit dem Finger, für den Schutz der Anlage (guard.mjs). Gibt nichts heraus.
+    async confirm(prj, { lang }) {
+      if (asking) return { state: 'busy' };
+      const t = translator(lang);
+      return ask(prj, 'confirm', { reason: t(N_('den Schutz der Anlage ausschalten')), cancel: t(N_('Abbrechen')) });
+    },
+    cancel(prj) {
+      if (asking?.prj !== prj) return;
+      asking.cancelled = true;
+      asking.window.abort();
     },
   };
 }
@@ -82,21 +106,37 @@ export const unlockVia = ({ origin, password }) => async (prj, projectPassword, 
 
 const touchIdTexts = (name, lang) => {
   const t = translator(lang);
-  return { reason: t(N_('das Projekt „{name}“ zu öffnen'), { name: String(name ?? '').replace(/\s+/g, ' ').slice(0, 80) }), cancel: t(N_('Passwort eingeben')) };
+  // Steht bei macOS nach „… möchte“, daher ohne „zu“
+  return { reason: t(N_('das Projekt „{name}“ öffnen'), { name: String(name ?? '').replace(/\s+/g, ' ').slice(0, 80) }), cancel: t(N_('Passwort eingeben')) };
 };
 
 export const fromEditor = (origin) => (e) => !!e.senderFrame && e.senderFrame.parent === null && e.senderFrame.url.split(/[?#]/)[0] === windowUrl('editor', origin);
 
-export function attachTouchId({ app, ipcMain, dir, origin, password, log }) {
-  if (process.platform !== 'darwin') return;
+// Das Fenster von macOS bleibt auf dem Schreibtisch, auf dem es aufging. Holt der Klick ins Dock die App von einem anderen her, ist das noch
+// der alte, und niemand sieht es. Wer von der App weggeht, dem springt es nicht hinterher: Sie muss nach dem Wechsel vorn sein.
+export const spaceWatcher = ({ systemPreferences, focused, settleMs = 300 }) => (moved) => {
+  let timer = null;
+  const id = systemPreferences.subscribeWorkspaceNotification('NSWorkspaceActiveSpaceDidChangeNotification', () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { if (focused()) moved(); }, settleMs);
+  });
+  return () => { clearTimeout(timer); systemPreferences.unsubscribeWorkspaceNotification(id); };
+};
+
+const PAGE_ACTIONS = ['state', 'remember', 'unlock', 'cancel'];
+
+export function attachTouchId({ app, ipcMain, systemPreferences, focused, dir, origin, password, log }) {
+  if (process.platform !== 'darwin') return null;
   // Der Name der Datei steht im Fenster von macOS, daher heißt sie wie die App (nightly/nightly.mjs).
   const helper = createHelper(path.resolve(process.resourcesPath, '..', 'Helpers', APP_NAME), log);
-  const touchId = createTouchId({ helper, file: path.join(dir, 'touch-id.json'), unlockProject: unlockVia({ origin, password }) });
+  const touchId = createTouchId({ helper, file: path.join(dir, 'touch-id.json'), unlockProject: unlockVia({ origin, password }), watchSpace: spaceWatcher({ systemPreferences, focused }) });
   const trusted = fromEditor(origin);
   ipcMain.handle(TOUCH_ID_CHANNEL, async (e, action, prj, value) => {
-    if (!trusted(e) || !Object.hasOwn(touchId, action) || typeof prj !== 'string' || !ID_RE.test(prj)) throw new Error('Touch ID: nicht erlaubt');
-    e.sender.once('destroyed', helper.stop); // ohne den Editor soll auch das Fenster von macOS nicht stehen bleiben
-    try { return await touchId[action](prj, value); } finally { e.sender.off('destroyed', helper.stop); }
+    if (!trusted(e) || !PAGE_ACTIONS.includes(action) || typeof prj !== 'string' || !ID_RE.test(prj)) throw new Error('Touch ID: nicht erlaubt');
+    const stop = () => touchId.cancel(prj); // ohne den Editor soll auch das Fenster von macOS nicht stehen bleiben oder neu aufgehen
+    e.sender.once('destroyed', stop);
+    try { return await touchId[action](prj, value); } finally { e.sender.off('destroyed', stop); }
   });
   app.on('will-quit', helper.stop);
+  return touchId;
 }

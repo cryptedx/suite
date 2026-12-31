@@ -227,8 +227,21 @@ export function createAppChange(ctx) {
     return { ticket, expiresAt, compat: s.compat, ways, from, to, variants: { migrate: migrateOut, reset: resetOut } };
   }
 
+  // Eigener Teil der Nightly: Geprüft ist gegen den Katalog der App. `adopt` holt das Produkt ins Projekt, danach gilt das Ergebnis für den Eintrag dort.
+  function retargetTicket(prj, dev, ticket, adopt) {
+    const tk = tickets.get(ticket);
+    const stamp = () => { const p = readProject(prj); const d = findDevice(p, dev); return stampOf({ prj, p, d, old: d.appId ? readState(prj, d) ?? {} : {}, to: tk.to, setting: tk.setting, known: tk.number !== null ? knownVersions(prj, tk.maker, tk.number) : [] }); };
+    if (!tk || tk.prj !== prj || tk.dev !== dev || tk.expires <= clock() || stamp() !== tk.stamp) throw staleError();
+    const shape = (pid, global) => { const x = loadTemplate(prj, pid, tk.to.appId, tk.lang, { global }); return x && JSON.stringify([x.number, x.version, x.params, x.coms].map((v) => (v && typeof v === 'object' ? Object.keys(v).sort() : String(v)))); };
+    const before = shape(tk.to.pid, true);
+    const { id: pid } = adopt({ pid: tk.to.pid, appId: tk.to.appId });
+    if (!before || shape(pid, false) !== before) throw new StoreError(409, 'Beim Übernehmen in dieses Projekt ändert sich das Produkt, die Prüfung passt dann nicht mehr. Das geht nur im Fenster der App.', { code: 'nurImFenster' });
+    tk.to = { ...tk.to, pid };
+    tk.stamp = stamp();
+  }
+
   const changeWithTicket = (prj, dev, body, opts) => runSteps(changeWithTicketSteps(prj, dev, body, opts));
-  function* changeWithTicketSteps(prj, dev, { ticket, variant } = {}, { t, lang } = {}) {
+  function* changeWithTicketSteps(prj, dev, { ticket, variant } = {}, { t, lang, checkpointed = false } = {}) {
     if (variant !== 'migrate' && variant !== 'reset') throw new StoreError(400, N_('Unbekannte Variante des Wechsels.'));
     const tk = typeof ticket === 'string' ? tickets.get(ticket) : null;
     const own = !!tk && tk.prj === prj && tk.dev === dev;
@@ -244,7 +257,8 @@ export function createAppChange(ctx) {
     if (stampOf({ prj, p, d, old, to: tk.to, setting: tk.setting, known }) !== tk.stamp) throw staleError();
     const plan = tk.plans[variant];
     const at = nextAt(old?.savedAt, old?.changedAt);
-    return yield* guardedSteps('changeApplication', changeApplicationSteps)(prj, dev, { pid: tk.to.pid, appId: tk.to.appId, unlinkDropped: true }, { t, lang, planned: { ...plan, next: { ...plan.next, savedAt: at, changedAt: at }, p, d } });
+    // Nightly: `checkpointed` heißt, die Sicherung davor hat schon der Aufrufer angelegt
+    return yield* (checkpointed ? changeApplicationSteps : guardedSteps('changeApplication', changeApplicationSteps))(prj, dev, { pid: tk.to.pid, appId: tk.to.appId, unlinkDropped: true }, { t, lang, planned: { ...plan, next: { ...plan.next, savedAt: at, changedAt: at }, p, d } });
   }
 
   async function changeWithTicketPaced(prj, dev, body = {}, { t, lang, progress = () => {}, paced = true, hold = null } = {}) {
@@ -280,5 +294,5 @@ export function createAppChange(ctx) {
     }
   }
 
-  return { changeApplication, changeWithTicket, changeWithTicketPaced, checkApplication, commitDeviceState, loadDeviceModel, loadTemplate };
+  return { knownVersions, retargetTicket, changeApplication, changeWithTicket, changeWithTicketPaced, checkApplication, commitDeviceState, loadDeviceModel, loadTemplate };
 }

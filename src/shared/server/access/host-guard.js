@@ -30,9 +30,9 @@ export function originAllowed(originHost, hostHeader, allowed = [], ownPort = un
   return allowed.includes(o.name) && o.port === own;
 }
 
-export function checkHostAndOrigin(method, headers, allowedHosts = [], ownPort = undefined) {
+export function checkHostAndOrigin(method, headers, allowedHosts = [], ownPort = undefined, strictHost = false) {
   const host = headers.host;
-  if (allowedHosts.length > 0 && (typeof host !== 'string' || !hostAllowed(host, allowedHosts))) return { status: 403, code: 'forbiddenHost', text: N_('Unzulässiger Host-Kopf: Dieser Name ist nicht freigegeben (OPENKNX_ALLOWED_HOSTS)') };
+  if ((strictHost || allowedHosts.length > 0) && (typeof host !== 'string' || !hostAllowed(host, allowedHosts))) return { status: 403, code: 'forbiddenHost', text: N_('Unzulässiger Host-Kopf: Dieser Name ist nicht freigegeben (OPENKNX_ALLOWED_HOSTS)') };
   if (SAFE_METHODS.has(method ?? 'GET')) return null;
   const cross = { status: 403, code: 'forbiddenOrigin', text: N_('Unzulässiger Ursprung der Anfrage') };
   const origin = headers.origin;

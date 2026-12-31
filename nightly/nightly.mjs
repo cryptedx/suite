@@ -61,7 +61,7 @@ async function wennZu(fn, minuten) {
   for (const bis = Date.now() + minuten * 60_000; ; await warte(3000)) {
     try { return fn(); } catch (e) { if (!(e instanceof AppLaeuft)) throw e; }
     if (Date.now() >= bis) throw new Error('Die App läuft noch, nichts ausgetauscht.');
-    if (!gesagt) { sag(`Die App läuft noch. Ich warte bis zu ${minuten} Minuten, bis sie geschlossen ist.`); gesagt = true; }
+    if (!gesagt) { sag(`Die App läuft noch. Ich warte bis zu ${minuten} Minuten, bis sie beendet ist (⌘Q).`); gesagt = true; }
   }
 }
 

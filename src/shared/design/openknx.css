@@ -33,6 +33,7 @@
 @import url("components/form-dialog.css");
 @import url("components/secret-field.css");
 @import url("components/mcp.css");
+@import url("components/guard.css");
 @import url("components/import-dialog.css");
 @import url("components/step-bar.css");
 @import url("components/app-change-dialog.css");
@@ -75,3 +76,4 @@
 @import url("components/update-action.css");
 @import url("components/update-dialog.css");
 @import url("components/licenses-dialog.css");
+@import url("components/suite-settings.css");

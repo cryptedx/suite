@@ -346,6 +346,7 @@ export function createProjectMenu(sh) {
     }
     const ids2 = new Set(specs.map((sp) => sp.id));
     if ((await ctx.flushSaves?.((st) => st.prj === root.id && ids2.has(st.dev))) === false) { setStatus(flushFailedText(), 'hint'); return; }
+    if ((await ctx.guard?.beforeProgram(root.id)) === false) return;
     const r = ops.start({ project: root.id, projectName: root.project?.name, devices: specs, action, oldIas });
     if (r.error) { setStatus(t('Programmieren ist hier nicht möglich.'), 'hint'); return; }
     ctx.showOps?.();

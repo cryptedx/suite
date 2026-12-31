@@ -1,0 +1,28 @@
+// Versteckte Einstellungen eines Geräts
+export default {
+  'Versteckte Einstellungen': 'Hidden settings',
+  'Einstellungen ansehen und ändern, die der Hersteller nicht zum Ändern vorgesehen hat': 'View and change settings the manufacturer did not intend to be changed',
+  'Versteckte Einstellungen: {name}': 'Hidden settings: {name}',
+  'Versteckte Einstellungen von {n} Geräten': 'Hidden settings of {n} devices',
+  'Diese Einstellungen hat der Hersteller nicht zum Ändern vorgesehen. Falsche Werte können das Gerät stören. Ändere nur, was du kennst.':
+    'The manufacturer did not intend these settings to be changed. Wrong values can disturb the device. Only change what you know.',
+  'wirkt gerade nicht': 'has no effect at the moment',
+  'steuert {list}': 'controls {list}',
+  'steuert {list} und {n} weitere': 'controls {list} and {n} more',
+  'verschieden': 'different',
+  'Vorschau': 'Preview',
+  'Bitte nur eine Einstellung auf einmal ändern.': 'Please change only one setting at a time.',
+  'Der Wert passt nicht zu dieser Einstellung.': 'The value does not fit this setting.',
+  '„{name}“ auf „{value}“ setzen?': 'Set “{name}” to “{value}”?',
+  'Das erscheint:': 'This appears:',
+  'Das verschwindet:': 'This disappears:',
+  'Das ändert sich mit:': 'This changes as well:',
+  'Das bleibt, aber mit anderer Auswahl:': 'This stays, but with different choices:',
+  'Sichtbar ändert sich dadurch nichts.': 'Nothing visible changes.',
+  'Was sich dadurch ändert, lässt sich hier nicht vorhersagen.': 'What this changes cannot be predicted here.',
+  'Das Gerät hat sich inzwischen geändert, es wurde nichts gesetzt.': 'The device has changed in the meantime, nothing was set.',
+  'Bei {names}:': 'For {names}:',
+  'Diese Verknüpfungen fallen weg:': 'These links are removed:',
+  'Diese Verknüpfungen fallen weg bei {name}:': 'These links are removed for {name}:',
+  'Berechnungen des Herstellers laufen erst beim Setzen und können weitere Werte ändern.': 'Calculations by the manufacturer only run when the value is set and can change further values.',
+};

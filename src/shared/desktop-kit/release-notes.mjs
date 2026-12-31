@@ -4,13 +4,13 @@ const ZEILEN = [
   ['OpenKNX-Suite', 'OpenKNX Suite'],
 ];
 const SPALTEN = [
-  ['-windows-x64-setup.exe', 'Windows (x64) installer', 'setup'],
-  ['-windows-x64.zip', 'Windows (x64) portable', 'exe'],
-  ['-linux-x86_64.zip', 'Linux (x86_64)', 'AppImage'],
-  ['-mac-arm64.zip', 'macOS (Apple Silicon)', 'app'],
+  ['Windows (x64) installer', [['-windows-x64-setup.exe', 'setup']]],
+  ['Windows (x64) portable', [['-windows-x64.zip', 'exe']]],
+  ['Linux (x86_64)', [['-linux-x86_64.deb', 'deb'], ['-linux-x86_64.rpm', 'rpm']]],
+  ['macOS (Apple Silicon)', [['-mac-arm64.zip', 'app']]],
 ];
 
-export const releaseTitel = (version) => `OpenKNX Suite ${version}`;
+export const releaseTitel = (version, prerelease) => `OpenKNX Suite ${version}${prerelease ? ' (Test)' : ''}`;
 
 export const releaseNoteText = (roh) => String(roh ?? '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').trim();
 
@@ -18,15 +18,15 @@ export function releaseNotes({ version, tag, prerelease, repo, image, assets, te
   const dateien = assets ?? assetNamen(version);
   const base = `https://github.com/${repo}/releases/download/${tag}`;
   const blob = `https://github.com/${repo}/blob/${tag}`;
-  const title = releaseTitel(version);
-  const zelle = (prog, endung, art) => {
+  const title = releaseTitel(version, prerelease);
+  const zelle = (prog, links) => links.map(([endung, art]) => {
     const name = dateien.find((d) => d.startsWith(`${prog}-`) && d.endsWith(endung));
-    return name ? `[${art}](${base}/${name})` : '–';
-  };
+    return name ? `[${art}](${base}/${name})` : null;
+  }).filter(Boolean).join(' · ') || '–';
   const tabelle = [
-    `| | ${SPALTEN.map(([, k]) => k).join(' | ')} |`,
+    `| | ${SPALTEN.map(([k]) => k).join(' | ')} |`,
     `|---|${SPALTEN.map(() => '---').join('|')}|`,
-    ...ZEILEN.map(([prog, name]) => `| **${name}** | ${SPALTEN.map(([endung, , art]) => zelle(prog, endung, art)).join(' | ')} |`),
+    ...ZEILEN.map(([prog, name]) => `| **${name}** | ${SPALTEN.map(([, links]) => zelle(prog, links)).join(' | ')} |`),
   ];
   const pulls = imageTagNamen(prerelease ? 'test' : 'echt', version).map((t) => `docker pull ${image}:${t}`);
   const paket = `https://github.com/orgs/${repo.split('/')[0]}/packages/container/package/${image.split('/').pop()}`;

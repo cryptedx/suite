@@ -17,7 +17,7 @@ export { describeCemi };
 
 const defaultIo = () => ({ ...sharedIo(), rename: (from, to) => renameAsync(from, to, { maxMs: 2000, log: () => {} }) });
 
-export function createTelegramLog({ file, enabled = () => false, info = () => ({}), now = () => new Date(), io = defaultIo(), maxBytes = TELEGRAM_LOG_MAX_BYTES, flushMs = 250, readWaitMs = 1000, warn = () => {}, newId = () => crypto.randomBytes(6).toString('base64url'), stallMs = STALL_MS, stallTickMs = STALL_TICK_MS, clock = () => performance.now() } = {}) {
+export function createTelegramLog({ file, enabled = () => false, hide = (cemi) => cemi, info = () => ({}), now = () => new Date(), io = defaultIo(), maxBytes = TELEGRAM_LOG_MAX_BYTES, flushMs = 250, readWaitMs = 1000, warn = () => {}, newId = () => crypto.randomBytes(6).toString('base64url'), stallMs = STALL_MS, stallTickMs = STALL_TICK_MS, clock = () => performance.now() } = {}) {
   if (!file) throw new Error('createTelegramLog: file fehlt');
   const log = createLogFile({ file, enabled, info, headKey: 'editor', label: 'telegram.log', now, io, maxBytes, flushMs, readWaitMs, warn });
   const { on, stamp, put, flush } = log;
@@ -152,7 +152,7 @@ export function createTelegramLog({ file, enabled = () => false, info = () => ({
     frame({ dir, cemi, conn = '', own = '' }) {
       try {
         if (!on()) { log.resetHeader(); return; }
-        const d = describeCemi(cemi);
+        const d = describeCemi(hide(cemi));
         put([stamp(), frameId(cemi, dir === 'out'), 'FRAME', dir === 'out' ? '→' : '←', d.msg, conn, own || '-', d.src, d.dst, d.service, d.transport, d.hex]);
       } catch { }
     },

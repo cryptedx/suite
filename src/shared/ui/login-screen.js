@@ -1,5 +1,6 @@
 import { el, NO_AUTOFILL } from './dom.js';
 import { t } from './i18n.js';
+import { createSecretField } from './secret-field.js';
 
 const ids = { n: 0 };
 const FADE_MS = 150;
@@ -14,13 +15,12 @@ export function createLoginScreen(host, { verify = async () => '', logo = '', on
   const dlg = el('dialog', 'login-screen', { 'aria-labelledby': `${id}-title` });
   const title = el('h1', 'login-title', { id: `${id}-title`, text: t('Anmeldung') });
   const input = el('input', 'login-input', { id, 'aria-describedby': `${id}-error`, type: 'password', spellcheck: 'false', ...NO_AUTOFILL });
-  const eye = el('button', 'login-eye', { type: 'button', 'aria-pressed': 'false' }, el('span', 'mdi mdi-eye', { 'aria-hidden': 'true' }));
   const errText = el('span', 'login-error-text');
   const error = el('div', 'login-error', { id: `${id}-error`, role: 'alert' }, el('span', 'mdi mdi-alert-circle-outline', { 'aria-hidden': 'true' }), errText);
   const ok = el('button', 'login-submit', { type: 'button', text: t('Anmelden') });
   const card = el('form', 'login-card', { novalidate: '' }, title,
     el('p', 'login-sub', { text: hint || t('Bitte Passwort eingeben, um den Editor zu öffnen.') }),
-    el('label', 'login-label', { for: id, text: t('Passwort') }), el('div', 'login-field', {}, input, eye), el('div', 'login-action', {}, ok, error));
+    el('label', 'login-label', { for: id, text: t('Passwort') }), createSecretField(input, { label: t('Passwort') }), el('div', 'login-action', {}, ok, error));
   const brand = el('div', 'login-brand', {},
     el('div', 'login-logo', {}, ...(logo ? [el('img', '', { src: logo, alt: '', 'aria-hidden': 'true' })] : [])),
     el('div', 'login-name', {}, el('strong', '', { text: 'OpenKNX' }), ` ${productName}`));
@@ -60,14 +60,6 @@ export function createLoginScreen(host, { verify = async () => '', logo = '', on
     input.select();
   }
 
-  const setEye = (show) => {
-    input.type = show ? 'text' : 'password';
-    eye.setAttribute('aria-pressed', String(show));
-    eye.setAttribute('aria-label', show ? t('Passwort verbergen') : t('Passwort anzeigen'));
-    eye.firstChild.className = show ? 'mdi mdi-eye-off' : 'mdi mdi-eye';
-  };
-  setEye(false);
-  eye.addEventListener('click', () => { setEye(input.type === 'password'); input.focus(); });
   input.addEventListener('input', () => { showError(''); sync(); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
   card.addEventListener('submit', (e) => { e.preventDefault(); submit(); });

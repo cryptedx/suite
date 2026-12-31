@@ -10,6 +10,9 @@ const CONTEXT = 'api|aes|security|sicherheits?|netzwerk|network|wlan|wifi|master
 const KEY = new RegExp(`(?:${CONTEXT})[ _-]?(?:key|schl[uü]ssel)${END}`, 'i');
 const VALUE_KINDS = new Set(['text', 'number']);
 
+// Feste Länge: Die Punkte verraten nicht, wie lang das Geheimnis ist
+export const SECRET_MASK = '••••••••••••';
+
 export const SECRET_KINDS = VALUE_KINDS;
 
 export function isSecretParam(param, type) {
@@ -20,6 +23,9 @@ export function isSecretParam(param, type) {
   }
   return false;
 }
+
+// Für Meldungen und Listen, in denen ein Wert steht
+export const maskedValue = (param, type, value) => ((value ?? '') !== '' && isSecretParam(param, type) ? SECRET_MASK : value);
 
 export function secretRefs(model) {
   const out = [];

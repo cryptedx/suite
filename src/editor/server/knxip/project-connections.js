@@ -6,7 +6,7 @@ const KEY_RE = /^(tunnel:[0-9.]{7,15}:\d{1,5}|routing:[^\0\r\n]{1,200})$/;
 
 export const validProjectChoice = (key) => key === null || key === CONNECTION_AUTO || (typeof key === 'string' && (KEY_RE.test(key) || cloudSerialOf(key) !== null || usbIdOf(key) !== null));
 
-export function createProjectConnections({ onForget = null } = {}) {
+export function createProjectConnections({ onForget = null, onSet = null } = {}) {
   const map = new Map();
   const monitors = new Map();
   return {
@@ -14,6 +14,7 @@ export function createProjectConnections({ onForget = null } = {}) {
     set(prj, key) {
       if (typeof prj !== 'string' || !prj) return;
       if (key === null || key === undefined || key === CONNECTION_AUTO) map.delete(prj); else map.set(prj, key);
+      onSet?.(prj);
     },
     monitorCloud: (id) => monitors.get(id) ?? null,
     setMonitorCloud(id, choice) { if (choice) monitors.set(id, choice); else monitors.delete(id); },

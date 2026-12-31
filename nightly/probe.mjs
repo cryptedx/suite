@@ -29,7 +29,7 @@ export async function probestart(app, { sekunden = 40 } = {}) {
     const programm = path.join(app, 'Contents', 'MacOS', path.basename(app, '.app'));
     // --no-sandbox: Chromiums eigene Sandbox lässt sich nicht in eine zweite schachteln. Nur für diese Probe.
     kind = spawn('/usr/bin/sandbox-exec', ['-f', profil, programm, '--no-sandbox', '--data', daten], {
-      stdio: 'ignore', env: { ...process.env, OPENKNX_VIRTUAL_ISOLATED: '1', OPENKNX_UPDATE_CHANNEL: '', OPENKNX_NIGHTLY_PROBE: '1' },
+      stdio: 'ignore', env: { ...process.env, OPENKNX_VIRTUAL_ISOLATED: '1', OPENKNX_NIGHTLY_PROBE: '1' },
     });
     const ende = new Promise((r) => { kind.on('exit', (code) => r(code)); kind.on('error', () => r(-1)); });
     let gesund = false;

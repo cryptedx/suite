@@ -1,3 +1,4 @@
+import { SECURE_ERROR_TEXT } from '../core/secure-error-text.js';
 import { N_ } from '../core/i18n.js';
 import { CLOUD_ERROR_TEXT } from '../core/cloud-connect.js';
 import { USB_ERROR_TEXT, usbIdOf } from '../core/usb-connect.js';
@@ -131,6 +132,7 @@ const ERROR_TEXT = {
   refused: N_('Das Gerät hat die Anfrage abgelehnt.'),
   closed: N_('Die Verbindung wurde getrennt.'),
   connectionClosed: N_('Die Verbindung zum Gerät wurde beendet, bevor die Programmierung abgeschlossen war.'),
+  tunnelAddressChanged: N_('Die Schnittstelle hat während des Ladens ihre Tunneladresse gewechselt. Bitte erneut programmieren.'),
   busError: N_('Beim Zugriff auf den Bus ist ein Fehler aufgetreten.'),
   compareMismatch: N_('Eine Prüfung im Ladeablauf ist fehlgeschlagen: Der Wert im Gerät weicht vom erwarteten ab.'),
   partialCheckFailed: N_('Die im Gerät geladene Applikation ließ sich nicht lesen – es wurde nichts geändert. Bitte das Gerät vollständig programmieren.'),
@@ -160,6 +162,7 @@ const ERROR_TEXT = {
   secureServer: N_('Die Schnittstelle weist sich nicht mit dem hinterlegten Authentifizierungscode aus – der Code oder das Gerät stimmt nicht.'),
   secureSession: N_('Die gesicherte Sitzung mit der Schnittstelle konnte nicht aufgebaut werden ({detail}).'),
   routingKeyMissing: N_('Das Routing ist gesichert (KNX IP Secure), es fehlt der Backbone Key.'),
+  ...SECURE_ERROR_TEXT,
   ...CLOUD_ERROR_TEXT,
   ...USB_ERROR_TEXT,
 };

@@ -1,3 +1,4 @@
+import { SECURE_ERROR_TEXT } from '../../shared/core/secure-error-text.js';
 import { N_ } from '../../shared/core/i18n.js';
 import { asksForTunnelAccess, busyMessage, fixedTunnelMessage } from '../../shared/core/bus-status-text.js';
 import { OCCUPANCY_MAX_MS } from '../../shared/server/knxip/tunnel-occupancy.js';
@@ -54,6 +55,7 @@ export function asManaged(e) {
     const fixed = e.code === 'secureNoAccess' ? fixedTunnelMessage(e) : null;
     if (fixed) return new ManagedError(409, 'secureNoAccess', fixed.text, fixed.params);
     if (e.code === 'secureNoAccess') return new ManagedError(409, 'secureNoAccess', N_('Die Schnittstelle ist gesichert (KNX IP Secure) – für sie sind keine Zugangsdaten hinterlegt.'));
+    if (Object.hasOwn(SECURE_ERROR_TEXT, e.code)) return new ManagedError(409, e.code, SECURE_ERROR_TEXT[e.code]);
     if (e.code === 'secureNeedsTcp') return new ManagedError(409, 'secureNeedsTcp', N_('Der Tunnel ist gesichert (KNX IP Secure) und geht nur über TCP – Protokoll auf TCP oder Automatisch stellen.'));
     if (e.code === 'secureLogin') return new ManagedError(409, 'secureLogin', N_('Anmeldung an der gesicherten Schnittstelle fehlgeschlagen – Benutzer oder Passwort stimmen nicht.'));
     if (e.code === 'secureServer') return new ManagedError(409, 'secureServer', N_('Die Schnittstelle weist sich nicht mit dem hinterlegten Authentifizierungscode aus – der Code oder das Gerät stimmt nicht.'));
@@ -495,7 +497,7 @@ export function createFiles({ knx = null, maxApdu = null, send = () => {}, helpe
     return m;
   }
 
-  const NOT_RETRYABLE_TUNNEL = new Set(['none', 'secureNoAccess', 'secureNeedsTcp', 'secureLogin', 'secureServer', 'routingKeyMissing', 'noFreeAddress']);
+  const NOT_RETRYABLE_TUNNEL = new Set(['none', 'secureNoAccess', 'secureNeedsTcp', 'secureLogin', 'secureServer', ...Object.keys(SECURE_ERROR_TEXT), 'routingKeyMissing', 'noFreeAddress']);
   const retryable = (e) => (e instanceof TunnelError ? !NOT_RETRYABLE_TUNNEL.has(e.code) : e instanceof FileTransferError && RETRYABLE.has(e.code));
   const pause = (ms, signal) => new Promise((resolve, reject) => {
     if (signal.aborted) return reject(new FileTransferError('aborted'));
@@ -769,7 +771,7 @@ export function createFiles({ knx = null, maxApdu = null, send = () => {}, helpe
 
   function startUpload(ia, path, pkg, resume, data, res, extra) {
     const job = begin(ia, 'upload');
-    emit(job, { path, total: data.length, ...extra });
+    emit(job, { path, total: data.length });
     const t0 = now();
     (async () => {
       try {
@@ -790,7 +792,7 @@ export function createFiles({ knx = null, maxApdu = null, send = () => {}, helpe
     let target = await local.writer(localPath, { overwrite: overwrite || resume });
     let job;
     try { job = begin(ia, 'download'); } catch (e) { await target.abort(); throw e; }
-    emit(job, { path, localPath: target.path });
+    emit(job, { path });
     (async () => {
       try {
         let have = resume && target.size > 0 ? target.size : 0;
@@ -814,7 +816,7 @@ export function createFiles({ knx = null, maxApdu = null, send = () => {}, helpe
           emit(job, { done: 0, resumedFrom: undefined });
         }
         await target.commit();
-        finishOk(job, { bytes: r.bytes, path, localPath: target.path, ...(r.from > 0 && { resumedFrom: r.from }) });
+        finishOk(job, { bytes: r.bytes, path, ...(r.from > 0 && { resumedFrom: r.from }) });
       } catch (e) { await target.abort(); finishError(job, e); }
     })();
     return json(res, 202, { id: job.id, run: job.run, target: iaText(ia), localPath: target.path });

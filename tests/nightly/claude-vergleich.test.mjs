@@ -106,6 +106,10 @@ test('Zuweisungen der Applikation und Parameter ohne Speicherplatz verdecken nic
   const g = comparisonView({ ...alles, project: mit(alles.project, aufeinander, { [stufe.ref]: '7' }), device: mit(alles.device, aufeinander) }, image);
   const zeile = g.abweichend.find((y) => y.ref === stufe.ref);
   assert.deepEqual([zeile.gesperrt, zeile.imGeraet, zeile.imProjekt], [true, undefined, undefined]);
+  // Ebenso, wenn es nur auf einer Seite gesperrt ist und gar keinen Platz im Speicher hat
+  const heimlich = (m) => ({ ...ohnePlatz(m), params: { ...m.params, [stufe.ref]: { ...m.params[stufe.ref], text: 'Passwort' } } });
+  const e = comparisonView({ ...alles, project: mit(alles.project, ohnePlatz, { [stufe.ref]: '7' }), device: mit(alles.device, heimlich) }, image).abweichend.find((y) => y.ref === stufe.ref);
+  assert.deepEqual([e.gesperrt, e.imGeraet, e.imProjekt], [true, undefined, undefined]);
 
   // Module, die ein nicht gespeicherter Schalter ein- und ausschaltet
   const modul = { ...alles.template, dynamic: [{ t: 'choose', ref: 'weg', whens: [{ children: [{ t: 'module', args: [] }] }] }] };
@@ -155,7 +159,7 @@ for (const [maske, produkt, datei] of [['0012', 'af14v11', 'testdevice-0012-prd-
       const lies = async () => (await y.gut('parameterVergleichen', { adresse: ADRESSE })).ergebnis;
       const r = await lies();
       assert.deepEqual([r.gleich, r.abweichend], [true, []], JSON.stringify(r));
-      const p = (await y.gut('parameter', { geraet: y.dev })).eintraege.find((e) => e.aenderbar && e.typ === 'number' && !e.auswahl);
+      const p = (await y.gut('parameter', { geraet: y.dev, ab: 0 })).eintraege.find((e) => e.aenderbar && e.typ === 'number' && !e.auswahl);
       const neu = Number(p.wert) === p.max ? p.max - 1 : Number(p.wert) + 1;
       await y.gut('parameterSetzen', { geraet: y.dev, werte: [{ ref: p.ref, wert: neu }] });
       const z = await lies();

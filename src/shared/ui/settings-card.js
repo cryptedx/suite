@@ -1,14 +1,23 @@
 import { el } from './dom.js';
-import { t, pt } from './i18n.js';
+import { t, pt, N_ } from './i18n.js';
 import { uiSelect, labelSelect } from './ui-select.js';
 import { languageOptions } from '../core/ui-language.js';
 
-export function sectionHead(icon, title, action = null) {
-  return el('header', 'settings-section-head', {},
+const SCOPE_TIPS = {
+  suite: N_('Globale Einstellung: gilt für alle Werkzeuge der OpenKNX Suite'),
+  shared: N_('Globale Einstellung: gilt für OpenKNX Editor und OpenKNX Gerätemanager'),
+};
+
+export function sectionHead(icon, title, action = null, { scope = null } = {}) {
+  const tip = scope ? t(SCOPE_TIPS[scope]) : null;
+  return el('header', tip ? 'settings-section-head has-scope' : 'settings-section-head', {},
     el('span', `settings-section-icon mdi mdi-${icon}`, { 'aria-hidden': 'true' }),
     el('h3', 'settings-section-title', { text: title }),
+    tip ? el('span', 'settings-scope mdi mdi-earth', { title: tip, role: 'img', 'aria-label': tip }) : null,
     action);
 }
+
+export const globalHead = (scope) => (icon, title, action = null) => sectionHead(icon, title, action, { scope });
 
 export function resetButton(action, isDefault, run, { plural = false } = {}) {
   const title = plural ? t('Auf Standardwerte zurücksetzen') : t('Auf Standardwert zurücksetzen');
@@ -37,7 +46,7 @@ export function renderLanguageSection({ sectionHead: head = sectionHead, id = 's
   const section = el('section', 'settings-section', { 'data-section': 'lang' },
     head('translate', t('Bevorzugte Sprache'), reset),
     el('div', 'project-setting', {}, lab,
-      el('p', 'settings-hint', { text: t('Gilt für die Oberfläche und für Texte aus Produktdateien (knxprod). Die Oberfläche gibt es auf Deutsch und Englisch, bei anderen Sprachen auf Englisch. Enthält eine Produktdatei die gewählte Sprache nicht, wird ihre Grundsprache verwendet.') }),
+      el('p', 'settings-hint', { text: t('Gilt für die Oberfläche (Deutsch, Englisch) und Produktdateien. Fehlt die Sprache dort, gilt deren Grundsprache.') }),
       el('div', 'settings-field-inline', {}, box, ...(onReload ? [reloadBox] : [])),
       ...extraHints.map((x) => el('p', 'settings-hint', { text: x }))));
   section.select = sel;
@@ -48,7 +57,7 @@ export function renderLanguageSection({ sectionHead: head = sectionHead, id = 's
 
 const NO_THEME = { get: () => 'auto', set: () => {} };
 
-export function renderThemeSection({ sectionHead: head = sectionHead, id = 'settings-theme' } = {}) {
+export function renderThemeSection({ sectionHead: head = sectionHead, id = 'settings-theme', signal } = {}) {
   const theme = window.__theme ?? NO_THEME;
   const title = pt('Einstellungen', 'Darstellung');
   const sel = uiSelect('project-input project-select', { id },
@@ -71,7 +80,7 @@ export function renderThemeSection({ sectionHead: head = sectionHead, id = 'sett
     if (sel.isOpen()) sel.setOptions(sel.options.map((o) => ({ ...o, selected: o.value === value })));
     reset.update();
   };
-  window.addEventListener('openknx:theme', sync);
+  window.addEventListener('openknx:theme', sync, signal ? { signal } : undefined);
   section.select = sel;
   section.reset = reset;
   return section;

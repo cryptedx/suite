@@ -178,13 +178,14 @@ export function createParamApply(ctx, deps) {
   const isPlain = ({ st, rs }) => !!ctx.patchDevice && !st.calcOpen && !st.calcRejected && assignHistory(st.values) !== undefined && !assignsUnstable(st.values)
     && rs.every((r) => plainRef(st.model, r, st.template ?? null));
 
-  function guardLinks(changes, go, st) {
+  function guardLinks(changes, go, st, known = null) {
     const g = ctx.linkGuard;
     if (!g || !changes.some((c) => g.has(c.st))) return go(null);
     const decide = (lists) => {
       const hits = new Map();
       changes.forEach((c, i) => { if (lists[i].length) hits.set(c.st, lists[i]); });
       if (!hits.size) return go(null);
+      if (known && [...hits].every(([s, hidden]) => hidden.every((k) => known.get(s)?.has(k.com)))) return go(hits);
       return g.confirm([...hits].map(([s, hidden]) => ({ st: s, hidden }))).then((ok) => {
         if (!ok) { redrawOf(st, true, false); return false; }
         return go(hits);
@@ -296,11 +297,13 @@ export function createParamApply(ctx, deps) {
       for (const g of groups) g.st.calcRejected = null;
       const over = overflowOf(groups);
       if (over) return rejectOverflow(over).then(() => false);
-      const go = () => guardLinks(groups, (hits) => (cross ? applyCross(v, hits, keep) : hits ? applyLinked(lead, refs, v, hits.get(lead), lead) : applyPlain(lead, v, keep)), lead);
+      const go = () => guardLinks(groups, (hits) => (cross ? applyCross(v, hits, keep) : hits ? applyLinked(lead, refs, v, hits.get(lead), lead) : applyPlain(lead, v, keep)), lead, c.knownLinks);
       if (!groups.some((g) => g.st.model.calcs?.length)) return go();
       return calcError(groups).then((err) => {
         if (err?.overflow) return rejectOverflow(err.overflow).then(() => false);
         if (!err) return go();
+        // Ein versteckter Schalter hat keine Zeile, an der es stehen könnte
+        if (c.ohneZeile) return rejectValue(rejectionText(i18n.t, rejection(err)), lead).then(() => false);
         for (const g of groups) { g.st.calcRejected = new Map(g.rs.map((r) => [r, rejection(err)])); redrawOf(g.st, false, false); }
         return false;
       });
@@ -415,5 +418,27 @@ export function createEffectPrep(gilt) {
       arm();
     },
     destroy() { stop?.(); stop = null; queue.clear(); },
+  };
+}
+
+const keysOf = (hidden) => hidden.flatMap((k) => k.gas.map((id) => JSON.stringify([k.com, id])));
+
+export function createLinkAnswer(g, st) {
+  let given = null;
+  return {
+    async confirm(hidden, { signal } = {}) {
+      const key = JSON.stringify(hidden.map((k) => [k.com, k.gas]));
+      if (given?.key === key) return given.yes;
+      const yes = (await g.confirm([{ st, hidden }], ...(signal ? [{ signal }] : []))) === true;
+      given = { key, yes, links: new Set(keysOf(hidden)), known: g.links ? new Set(keysOf(g.links(st))) : null, fresh: true };
+      return yes;
+    },
+    settle(hidden) {
+      if (given?.fresh && given.yes) for (const k of keysOf(hidden)) if (!given.known || given.known.has(k)) given.links.add(k);
+      if (given) given.fresh = false;
+    },
+    covers: (hidden) => !!given?.yes && keysOf(hidden).every((k) => given.links.has(k)),
+    asked: () => !!given,
+    reset() { given = null; },
   };
 }

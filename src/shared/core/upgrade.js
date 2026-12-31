@@ -1,4 +1,5 @@
 
+import { isSecretParam, SECRET_MASK } from './share-secrets.js';
 import { initialValues, restoreValues, expand, stateMemo, requireDeviceModel, VALUES_SCHEMA } from './logic.js';
 import { format, N_ } from './i18n.js';
 import { textWarning, paramStored, zeroTerminated, DEFAULT_CHARSET } from './charset.js';
@@ -11,7 +12,7 @@ import { sameOutput } from './calc/inline.js';
 
 const GERMAN = (text, params) => format(text, params);
 
-function suffixOf(id, appId) {
+export function suffixOf(id, appId) {
   const pre = appId + '_';
   return typeof id === 'string' && id.startsWith(pre) ? id.slice(appId.length) : null;
 }
@@ -35,7 +36,7 @@ function refIndex(items, appId) {
   return out;
 }
 
-function refMatcher(oldItems, oldAppId, newItems, newAppId) {
+export function refMatcher(oldItems, oldAppId, newItems, newAppId) {
   const oldIdx = refIndex(oldItems, oldAppId);
   const newIdx = refIndex(newItems, newAppId);
   return (oldId) => {
@@ -86,9 +87,9 @@ export function checkValue(type, value, t = GERMAN) {
   }
 }
 
-export function valueWarning(type, value, t = GERMAN, { charset = DEFAULT_CHARSET, stored = true, zeroTerminate = false } = {}) {
+export function valueWarning(type, value, t = GERMAN, { charset = DEFAULT_CHARSET, stored = true, zeroTerminate = false, secret = false } = {}) {
   if (type?.kind !== 'text') return null;
-  return textWarning(String(value ?? ''), finite(type.size) ? Math.floor(type.size / 8) : undefined, charset, { t, stored, zeroTerminate });
+  return textWarning(String(value ?? ''), finite(type.size) ? Math.floor(type.size / 8) : undefined, charset, { t, stored, zeroTerminate, secret });
 }
 
 export function migrateValues(oldModel, newModel, values, { t = GERMAN, charset, defaults, match: given } = {}) {
@@ -103,21 +104,23 @@ export function migrateValues(oldModel, newModel, values, { t = GERMAN, charset,
     const value = String(raw);
     const old = oldParams[ref];
     const text = old?.text || old?.name || '';
-    const display = valueText(oldModel, ref, value);
+    let display = valueText(oldModel, ref, value);
     const drop = (reason) => out.dropped.push({ ref, text, value, display, reason });
 
     const target = match(ref);
     if (!target) { drop(t('gibt es in der neuen Version nicht')); continue; }
 
     const p = newParams[target];
+    const secret = isSecretParam(p, newModel.types?.[p.type]) || isSecretParam(old, oldModel?.types?.[old?.type]);
+    if (secret && value !== '') display = SECRET_MASK;
     const why = checkValue(newModel.types?.[p.type], value, t);
     if (why) { drop(t('in der neuen Version ungültig ({reason})', { reason: why })); continue; }
 
     const prev = assigned.get(target);
-    if (prev && prev.value !== value) { drop(t('Parameter bereits mit „{value}“ übernommen', { value: valueText(oldModel, prev.from, prev.value) })); continue; }
+    if (prev && prev.value !== value) { drop(t('Parameter bereits mit „{value}“ übernommen', { value: secret ? SECRET_MASK : valueText(oldModel, prev.from, prev.value) })); continue; }
     assigned.set(target, { value, from: ref });
     out.mapped.push({ from: ref, to: target });
-    const warning = valueWarning(newModel.types?.[p.type], value, t, { charset, stored: paramStored(newModel, target), zeroTerminate });
+    const warning = valueWarning(newModel.types?.[p.type], value, t, { charset, stored: paramStored(newModel, target), zeroTerminate, secret });
     if (warning) out.warnings.push({ ref, to: target, text, value, display, reason: warning });
 
     if (String((defaults ? defaults[target] : newParams[target].value) ?? '') !== value) out.values[target] = value;
@@ -300,11 +303,11 @@ export function visibleComs(model, values, nodes = model.dynamic, out = new Map(
   return out;
 }
 
-export function hiddenLinks(model, beforeValues, afterValues, links, afterModel = model) {
+export function hiddenLinks(model, beforeValues, afterValues, links, afterModel = model, memo = {}) {
   if (!model || !links || !Object.keys(links).length) return [];
   const after = visibleComs(afterModel ?? model, afterValues);
   const out = [];
-  for (const [key, { com }] of visibleComs(model, beforeValues)) {
+  for (const [key, { com }] of memo.before ??= visibleComs(model, beforeValues)) {
     const k = key.replace(/^_/, '');
     const gas = links[k];
     if (!Array.isArray(gas) || !gas.length || after.has(key)) continue;
@@ -553,6 +556,7 @@ export function linkedBlock(coms, oldAppId) {
 export function valueText(model, ref, value) {
   const p = model?.params?.[ref];
   const t = p && model.types?.[p.type];
+  if (isSecretParam(p, t) && (value ?? '') !== '') return SECRET_MASK;
   const e = t?.kind === 'enum' ? t.enums?.find((x) => String(x.v) === String(value)) : null;
   if (t?.kind === 'float' && t.fmt) return floatFormatText(t.fmt, value, '.');
   return e?.text ?? String(value);

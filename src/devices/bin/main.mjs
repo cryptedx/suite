@@ -53,7 +53,7 @@ Docker / network mode (environment, see docs/devices/betrieb.md):
   OPENKNX_DEVICES_PORT   port of the user interface (--port wins; PORT is not read)
   OPENKNX_PASSWORD       password for /api (also on 127.0.0.1); default: random at every start, printed
   OPENKNX_INSECURE       1 = run without a password (and without the delay after wrong passwords)
-  OPENKNX_ALLOWED_HOSTS  host names, comma separated: switches the DNS-rebinding check on and names the allowed ones (IP addresses and localhost are always allowed); without it any name works
+  OPENKNX_ALLOWED_HOSTS  host names, comma separated: switches the DNS-rebinding check on and names the allowed ones (IP addresses and localhost are always allowed); without it any name works with a password, and only IP addresses and localhost without one
   OPENKNX_TRUST_PROXY    number of trusted reverse proxies (or true): the client address for the sign-in delay comes from X-Forwarded-For
   OPENKNX_DEVICES_REMOTE 1 = the server does not run on the user's computer (the Docker image sets it): the browser can additionally use Web Serial; USB ports the server sees itself stay usable`;
 

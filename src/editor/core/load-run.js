@@ -4,7 +4,6 @@ import { propertyLocation, findPropertySegment, inlineForSize, propertyData, pro
 import { tablePlaceholder } from './device-tables.js';
 import { TABLE_OF_INDEX, PROP_PLACEHOLDER_DATA, absSegmentWritesImage } from '../../shared/core/load-placeholders.js';
 import { withRealSecureSteps, secureConnect, writeSecureTable, extWriteFailed, secureGap } from './load-secure.js';
-import { segmentKnownWhole } from './param-octets.js';
 import { readDeviceApdu } from '../../shared/core/apdu-discover.js';
 import { normalizeApdu, etsFallbackApdu, APDU_STD, SECURE_APDU_OVERHEAD } from '../../shared/core/apdu.js';
 import { ProgModeError } from '../../shared/core/prog-mode.js';
@@ -14,7 +13,6 @@ import { lcConfigAppCode, lcConfigAppScratch, LC_APP_MARKS, LC_APP_LCMODE, LC_AP
 import { mappedTableSize, overlayParamBits } from '../../shared/core/load-overwrite.js';
 import { SYSTEM_B_OBJECT_INDEX } from '../../shared/core/load-writes.js';
 import { procedureSteps } from './procedure-log.js';
-import { isTunnelAddressStep, tunnelIasOf } from './ip-router-steps.js';
 import { propertyExtOf, secureBcu1Mask } from '../../shared/core/property-ext.js';
 export { propertyExtOf, secureBcu1Mask };
 
@@ -844,6 +842,7 @@ const rec = (event, ...bytes) => Uint8Array.from({ length: 10 }, (_, i) => (i ==
 function wrapError(err) {
   if (err instanceof LoadRunError || err?.name === 'AbortError') return err;
   if (err instanceof ProgModeError) {
+    if (err.code === 'ownAddressChanged') { const moved = new LoadRunError('tunnelAddressChanged', { from: err.from, to: err.to }); moved.cause = err; return moved; }
     const code = { noReply: 'noReply', closed: 'connectionClosed', verify: 'verifyMismatch', refused: 'refused', unsupported: 'unsupported', blockTooLong: 'blockTooLong' }[err.code] ?? 'busError';
     const e = new LoadRunError(code, { detail: err.detail });
     e.cause = err;
@@ -954,7 +953,7 @@ export async function runProcedure(steps, session, options = {}) {
   const c = {
     session, T, wait, signal, plan, tables, beforeConnect: typeof beforeConnect === 'function' ? beforeConnect : null, assocFormat: null, assocAsked: false, values, m112ControlLength, lsmVia, verifyAuto: verifyMode !== false, memExt: expect.memoryExt === true, part, readDiff: readDiff === true, loadedImage, prefer, toFull: part && !prefer && typeof toFull === 'function' ? toFull : null, standardCheck: standardCheck === true, exact: exact === true, tableSkip: new Set(tablePolicy?.skipUnchanged ?? []), bridgeGaps: tablePolicy?.bridgeGaps === true, tableDelta: [...(tablePolicy?.delta ?? [])], toFullDone: false, fullRewritten: new Set(), planArgs, preferState: null, work: null, workBase: 0, workRatio: 0, inner: 0, family: null, mask: null, way: null,
     vars: { EnableSegmentWrite: plan.autoSegmentWrite },
-    located: new Map(), objCache: newObjectCache(), preLocated: false, extDesc: new Map(), pdtCache: new Map(), propTypes: propertyTypes, propExt: expect.propertyExt === true, errorMap: [], diffObjects: new Set(), saved: new Map(), mcbBefore: new Map(), mcbPre: new Map(), mcbStamp: new Map(), koBase: new Map(), koRewritten: new Set(), koObjects: koDiffObjects(planned, tablePolicy?.delta), stampObjects: stampDiffObjects(planned, !!prefer), baseSame: new Map(), fillObjects: new Set(), written: new Map(), touched: new Set(), preStamp: new Map(), allocMode: new Map(), unchanged: new Set(), unchangedRewritten: new Set(),
+    located: new Map(), objCache: newObjectCache(), preLocated: false, extDesc: new Map(), pdtCache: new Map(), propTypes: propertyTypes, propExt: expect.propertyExt === true, errorMap: [], diffObjects: new Set(), dataDiff: new Set(), saved: new Map(), mcbBefore: new Map(), mcbPre: new Map(), mcbStamp: new Map(), koBase: new Map(), koRewritten: new Set(), koObjects: koDiffObjects(planned, tablePolicy?.delta), stampObjects: stampDiffObjects(planned, !!prefer), baseSame: new Map(), fillObjects: new Set(), written: new Map(), touched: new Set(), preStamp: new Map(), allocMode: new Map(), unchanged: new Set(), unchangedRewritten: new Set(),
     sec, apduRetryPossible: options.apduRetryPossible !== false, deviceApdu: options.deviceApdu ?? null, apduDevice: null, apduAssumed: null, images: [], ignored: [], issues: [...plan.issues], bytes: 0, wrote: false, unloaded: false, lsmSeen: new Map(), completedLsm: new Set(), restarted: false, executed: 0, skipped: 0, current: null,
   };
   const emit = (e) => { try { progress({ ...e, count: plan.entries.length, bytes: { done: c.bytes, total: Math.max(plan.plannedBytes, c.bytes), planned: plan.plannedBytes, known: c.bytesKnown === true || e.kind === 'bytes' }, work: workState(c) }); } catch { } };
@@ -1031,7 +1030,7 @@ export async function runProcedure(steps, session, options = {}) {
       const err = withApduUnknown(c, wrapError(raw));
       if (err?.name === 'AbortError') return abortResult(c, result, true);
       const at = err?.judgedAt ?? null;
-      const handled = at ? err : handleStepError(c, entry, err);
+      const handled = at || err.code === 'tunnelAddressChanged' ? err : handleStepError(c, entry, err);
       if (handled !== true) {
         await cleanupAfterError(c, handled);
         handled.stepIndex = at?.index ?? entry.index;
@@ -1042,7 +1041,6 @@ export async function runProcedure(steps, session, options = {}) {
         handled.deviceUnloaded = c.unloaded && deviceIsUnloaded(c);
         handled.lsmUnloaded = lsmUnloadedOf(c);
         handled.restarted = c.restarted === true;
-        if (c.tunnelIas) handled.tunnelIas = c.tunnelIas;
         handled.issues = c.issues;
         throw handled;
       }
@@ -1057,11 +1055,6 @@ export async function runProcedure(steps, session, options = {}) {
   return result();
 }
 
-const noteTunnelMove = (c, e) => { if (isTunnelAddressStep(e.step)) c.tunnelIas = tunnelIasOf(e.step); };
-// An interface that has moved the tunnel in use ignores the restart, and a restart is not answered anyway: Ask something first.
-// When security was switched on for the tunnels, silence is normal here (restartLostToSecuredTunnel).
-async function stillReached(c) { if (c.tunnelIas && !c.tunnelSecuring) await c.session.deviceDescriptor(); }
-
 function restartLostToSecuredTunnel(c, e, err) {
   if (!c.tunnelSecuring || c.restarted || err?.name === 'AbortError') return false;
   const lost = err instanceof ProgModeError ? ['noReply', 'closed', 'timeout'].includes(err.code) : ['closed', 'timeout', 'status'].includes(err?.code);
@@ -1070,6 +1063,8 @@ function restartLostToSecuredTunnel(c, e, err) {
   c.linkLost = true;
   return true;
 }
+
+const addressesOf = (data) => Array.from({ length: (data?.length ?? 0) >> 1 }, (_, i) => (data[2 * i] << 8) | data[2 * i + 1]);
 
 function handleStepError(c, entry, err, errorMap = c.errorMap) {
   const j = judgeStepError(entry, err, errorMap);
@@ -1155,7 +1150,7 @@ async function abortResult(c, result, midStep = false) {
   return result({ aborted: true, ok: false, cleanup, midStep });
 }
 
-const NO_CLEANUP_CODES = new Set(['noReply', 'connectionClosed', 'busError', 'targetInUse']);
+const NO_CLEANUP_CODES = new Set(['noReply', 'connectionClosed', 'busError', 'targetInUse', 'tunnelAddressChanged']);
 const RETURN_LENGTH_EXCEEDS_APDU = 0xf4;
 
 async function cleanupAfterError(c, err) {
@@ -1805,11 +1800,11 @@ async function loadImagePropAll(c, e) {
     if (w) {
       try {
         c.issues.push({ code: 'loadCheck', index: e.index, object, mcb: mcb.map((x) => `${x.size.toString(16).toUpperCase()}:${x.crc.toString(16).toUpperCase().padStart(4, '0')}`).join(','),
-          data: w.data.length, alloc: c.allocSize?.get(object) ?? null, check: w.offset === 0 && !wider && !c.partialOnly?.has(object) && !c.fillUnknown?.has(object) ? 'yes' : 'no',
-          reason: w.offset !== 0 ? 'offset' : wider ? 'mcbWider' : c.partialOnly?.has(object) ? 'partialOnly' : c.fillUnknown?.has(object) ? 'fillUnknown' : null });
+          data: w.data.length, alloc: c.allocSize?.get(object) ?? null, check: w.offset === 0 && !wider && !c.dataDiff.has(object) && !c.partialOnly?.has(object) && !c.fillUnknown?.has(object) ? 'yes' : 'no',
+          reason: w.offset !== 0 ? 'offset' : wider ? 'mcbWider' : c.dataDiff.has(object) ? 'dataDiff' : c.partialOnly?.has(object) ? 'partialOnly' : c.fillUnknown?.has(object) ? 'fillUnknown' : null });
       } catch { }
     }
-    if (w && w.offset === 0 && !wider && !c.partialOnly?.has(object) && !c.fillUnknown?.has(object)) {
+    if (w && w.offset === 0 && !wider && !c.dataDiff.has(object) && !c.partialOnly?.has(object) && !c.fillUnknown?.has(object)) {
       rec1.crcExpected = crc16Mcb(w.data);
       rec1.crcOk = mcb.length === 1 && mcb[0].size === w.data.length && mcb[0].crc === rec1.crcExpected;
       if (!rec1.crcOk && mcb.length > 1) rec1.crcOk = true;
@@ -2258,6 +2253,14 @@ const HANDLERS = {
     if (!loc.ext && !sameBytes(Uint8Array.from(back), want)) fail('verifyMismatch', { object: loc.index, pid: s.PropId, ...mismatchOctets(s, want, Uint8Array.from(back)) });
   },
   async WriteProp(c, e0) {
+    const type = e0.step.object?.type ?? e0.step.ObjType ?? e0.step.target?.objectType;
+    const tunnelList = e0.step.PropId === 53 && (type === undefined || type === 11) && typeof c.session.watchOwnAddress === 'function';
+    const checkOwn = async () => {
+      if (!tunnelList) return;
+      await c.session.sent();
+      const moved = c.session.ownAddressChange();
+      if (moved) fail('tunnelAddressChanged', moved);
+    };
     if (e0.secureStep) return writeSecureTable(c, e0, fail);
     const elem = e0.locate && !c.propTypes ? null : await runtimeElementSize(c, e0, true);
     const e = elem ? recomputeProperty(c, e0, elem) : runtimeProperty(c, e0);
@@ -2266,7 +2269,12 @@ const HANDLERS = {
     let object;
     if (e.locate) {
       const loc = await locateTarget(c, e);
-      if (loc.ext) { noteTunnelMove(c, e0); await writePropExt(c, e, loc.ext); return; }
+      if (loc.ext) {
+        if (tunnelList) c.session.watchOwnAddress(addressesOf(e.data));
+        await writePropExt(c, e, loc.ext);
+        await checkOwn();
+        return;
+      }
       object = loc.index;
     } else object = indexOf(c, e);
     const w = propertyWriteData(e.data, e.writeMask ?? null, elem);
@@ -2278,11 +2286,12 @@ const HANDLERS = {
     const perRequest = Math.max(1, Math.min(PROP_MAX_COUNT, Math.floor((usableApdu(c) - 5) / Math.max(1, each))));
     if (w.mode === 'rmw') data = mergeWithDevice(data, w.mask, await readForMerge((start, count) => c.session.readPropRange(s.PropId, object, start, count).then((r) => r?.data ?? null), start0, w.count, perRequest));
     c.wrote = true;
-    noteTunnelMove(c, e0);
+    if (tunnelList) c.session.watchOwnAddress(addressesOf(data));
     for (let from = 0; from < total; from += perRequest) {
       const n = Math.min(perRequest, total - from);
       const part = total > perRequest ? data.subarray(from * each, (from + n) * each) : data;
       const back = await c.session.writeProp(s.PropId, part, { object, count: n, start: start0 + from });
+      await checkOwn();
       if (!back?.length) fail('resourceNotFound', { object, pid: s.PropId });
       if (s.Verify === true && !sameBytes(Uint8Array.from(back), part)) fail('verifyMismatch', { object, pid: s.PropId, ...mismatchOctets(s, part, back), ...(s.proxyTable ? { ga: s.proxyTable.map((x) => x.ga) } : {}) });
     }
@@ -2376,7 +2385,6 @@ const HANDLERS = {
 
   async Restart(c, e) {
     c.wrote = true;
-    await stillReached(c);
     try {
       const r = await c.session.restart({ wait: true, next: deviceUsedAfter(c, e) ? 'device' : 'none' });
       if (r?.linkLost === true) { c.restarted = true; c.linkLost = true; c.lsmSeen.clear(); return; }
@@ -2390,7 +2398,6 @@ const HANDLERS = {
   },
   async MasterReset(c, e) {
     c.wrote = true;
-    await stillReached(c);
     let r;
     try { r = await c.session.masterReset(e.step.EraseCode, e.step.ChannelNumber ?? 0, { wait: true }); } catch (err) {
       if (restartLostToSecuredTunnel(c, e, err)) return;
@@ -2450,6 +2457,7 @@ async function writeRelMemWay(c, e, o) {
   const filled = c.fillObjects.has(String(object)) || c.fillObjects.has(objectKey(s));
   if (e.whole === true) {
     c.fillUnknown?.delete(object);
+    c.dataDiff.delete(object);
     planBytes(c, e, prevBytes + e.data.length);
     noteLoadWay(c, e, object, 'full', { reason: 'rewrite', alloc: c.allocSize?.get(object) ?? null });
     c.unloaded = true;
@@ -2464,7 +2472,8 @@ async function writeRelMemWay(c, e, o) {
     c.written.set(object, { offset, data: e.data });
     c.issues.push({ code: 'loadedImageDiff', index: e.index, object, size: e.data.length, written: runBytes(e.runs, e.data.length) });
     noteLoadWay(c, e, object, 'prefer', { written: runBytes(e.runs, e.data.length) });
-    if (objectKnownWhole(c, e, filled)) c.diffObjects.add(object);
+    if (hasRelativeSegment(c, object)) c.dataDiff.add(object);
+    else if (s.placeholder?.kind === 'tableData') c.diffObjects.add(object);
     return;
   }
   const w = chooseWay(c, e, o, { object, base, filled, offset, before, allocMode: c.allocMode.get(object) });
@@ -2486,9 +2495,8 @@ async function writeRelMemWay(c, e, o) {
     c.written.set(object, { offset, data: e.data });
     c.issues.push({ code: 'loadedImageDiff', index: e.index, object, size: e.data.length, written: d });
     noteLoadWay(c, e, object, 'diff', { spans: known.spans.length, written: d, exact: known.exact ? 'yes' : 'no', table: koTable ? 'yes' : null, ...(stampDiff ? { stamp: 'yes' } : {}) });
-    const size = c.allocSize?.get(object) ?? e.data.length;
-    const ref = stampDiff ? c.mcbStamp.get(object) : before;
-    if (known.exact && (koTable || (size === e.data.length && ref.entries.length === 1 && ref.entries[0].size === e.data.length))) c.diffObjects.add(object);
+    if (!koTable) c.dataDiff.add(object);
+    else if (known.exact) c.diffObjects.add(object);
     if (!known.exact) (c.partialOnly ??= new Set()).add(object); else c.partialOnly?.delete(object);
     return;
   }
@@ -3267,13 +3275,9 @@ export function preferApply(c) {
   c.work = null;
 }
 
-function objectKnownWhole(c, e, filled) {
-  const s = e.step;
-  const segments = Array.isArray(c.planArgs.image) ? c.planArgs.image : c.planArgs.image?.segments ?? [];
-  const lsm = s.object?.index ?? s.ObjIdx;
-  const seg = segments.find((x) => x.kind === 'RelativeSegment' && x.lsm === lsm && x.bytes);
-  if (seg) return segmentKnownWhole(seg, { part: c.part, mode: filled ? 1 : 0 });
-  return s.placeholder?.kind === 'tableData';
+function hasRelativeSegment(c, object) {
+  const segments = Array.isArray(c.planArgs?.image) ? c.planArgs.image : c.planArgs?.image?.segments ?? [];
+  return segments.some((x) => x.kind === 'RelativeSegment' && x.lsm === object && x.bytes);
 }
 
 export function knownDiff(c, object, before, e, why = null, { oldSize = null } = {}) {
@@ -3296,7 +3300,7 @@ export function knownDiff(c, object, before, e, why = null, { oldSize = null } =
   const bad = (reason) => { if (why) why.reason = reason; return null; };
   if (sums?.length) {
     if (entries.length !== sums.length || !entries.every((x, i) => x.crc === sums[i]?.crc)) return bad('stampMismatch');
-    if (whole && one && one.size === data.length && one.crc !== crcOfKnown()) return bad('stampMismatch');
+    if (c.koObjects?.has(object) && whole && one && one.size === data.length && one.crc !== crcOfKnown()) return bad('stampMismatch');
   } else if (oldSize !== null) return bad('crcNotVerifiable');
   else if (!whole || !one || one.size !== data.length || one.crc !== crcOfKnown()) return bad('noObject');
   const segments = Array.isArray(c.planArgs?.image) ? c.planArgs.image : c.planArgs?.image?.segments ?? [];

@@ -50,10 +50,11 @@ const AREA_TOOLS = [
   { key: 'help', icon: 'help-circle', text: N_('Kontexthilfe'), title: N_('Kontexthilfe ein-/ausblenden') },
   { key: 'highlight', icon: 'marker', text: N_('Änderungen hervorheben'), title: N_('Geänderte Parameter, Seiten und Kommunikationsobjekte gelb hervorheben') },
   { key: 'reset', icon: 'restore', text: N_('Standardwerte'), title: N_('Alle Parameter auf Standardwerte zurücksetzen') },
+  { key: 'hidden', icon: 'eye-off-outline', text: N_('Versteckte Einstellungen'), title: N_('Einstellungen ansehen und ändern, die der Hersteller nicht zum Ändern vorgesehen hat') },
   { key: 'recalc', icon: 'calculator-variant', text: N_('Neu berechnen'), title: N_('Alle Berechnungen der Applikation (ParameterCalculations) neu ausführen') },
 ];
 
-export const PARAM_TOOL_PRIO = { help: 3, highlight: 2, reset: 1, recalc: 0 };
+export const PARAM_TOOL_PRIO = { help: 3, highlight: 2, reset: 1, recalc: 0, hidden: -1 };
 
 export function createTitlebarFit(bar) {
   for (const b of bar.querySelectorAll('.tool-btn[data-tool]')) if (PARAM_TOOL_PRIO[b.dataset.tool] !== undefined) b.dataset.fitPrio = String(PARAM_TOOL_PRIO[b.dataset.tool]);
@@ -337,7 +338,7 @@ export function createSplitPane(ctx) {
           standardWidth: () => Math.floor((device()?.clientWidth ?? 0) / 2),
           onSelect: () => withOwner(st, () => { delete st.split.hiddenTab; ctx.notePanelTab?.(st, 'split'); ctx.setActiveArea('split', true); ctx.renderHelpPane(); ctx.paintHighlights('split'); ctx.scheduleSave(); ctx.syncDeviceHash?.(st, 'split'); }),
           onHelpSize: (s, px) => { ctx.noteUpperSel?.(s); ctx.shareHelpSize?.('split', px); },
-          onTool: (key) => (key === 'help' ? ctx.toggleHelp?.('split', st) : key === 'highlight' ? ctx.toggleHighlight?.('split', st) : key === 'recalc' ? ctx.recalcValues?.(st) : ctx.resetValues?.(st)),
+          onTool: (key) => (key === 'help' ? ctx.toggleHelp?.('split', st) : key === 'highlight' ? ctx.toggleHighlight?.('split', st) : key === 'recalc' ? ctx.recalcValues?.(st) : key === 'hidden' ? ctx.openHiddenSwitches?.(st, 'split') : ctx.resetValues?.(st)),
         });
         const { signal } = ac;
         host.addEventListener('pointerdown', () => { if (ctx.S === st) ctx.setActiveArea('split'); }, { signal });

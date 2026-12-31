@@ -32,9 +32,9 @@
 .ui-updown-down::before { border-top: 4px solid var(--color-spin); }
 .ui-updown-btn:hover::before { filter: var(--filter-spin-hover); }
 .ui-updown-btn:disabled::before { opacity: .35; }
-.ui-updown.is-disabled, .ui-updown:has(> .ui-input[readonly]) { background: var(--color-field-inactive-bg); }
+.ui-updown.is-disabled, .ui-updown:has(.ui-input[readonly]) { background: var(--color-field-inactive-bg); }
 :where(.param) .ui-updown.is-disabled { background: var(--color-ctrl-bg); }
-:where(.param) .ui-updown:has(> .ui-input[readonly]):not(.is-disabled) { background: var(--color-field-bg); }
+:where(.param) .ui-updown:has(.ui-input[readonly]):not(.is-disabled) { background: var(--color-field-bg); }
 .ui-updown.is-narrow > .ui-updown-btns { display: none; }
 .ui-updown-btns[hidden] { display: none; }
 .ui-updown.ui-updown-std { height: var(--size-text-h); box-sizing: border-box; }
@@ -77,7 +77,7 @@
 .ui-sel.is-disabled.ui-select:not(.param *) { color: var(--color-field-inactive-text); }
 :is(.date-picker, .color-picker):is(.is-disabled, .is-readonly):not(.param *) { background: var(--color-field-inactive-bg); }
 :is(.date-picker, .color-picker).is-disabled:not(.param *)::after { background: transparent; }
-.keyring-field:has(> input:is(:disabled, [readonly])):not(.param *), .certificate-parts:has(input:is(:disabled, [readonly])):not(.param *),
+.keyring-field:has(input:is(:disabled, [readonly])):not(.param *), .certificate-parts:has(input:is(:disabled, [readonly])):not(.param *),
 .ga-input:is(.is-readonly, :has(input:disabled)):not(.param *) {
   background-color: var(--color-field-inactive-bg);
 }

@@ -1,6 +1,6 @@
 // Die Laufschrift: Zeilen aus dem, was wirklich hereinkam, Neues oben. Sie steht nur im Bild, das Protokoll sagt dasselbe für Vorleseprogramme.
 import { el } from '../../../shared/ui/dom.js';
-import { toneOf } from './state.js';
+import { isMany, toneOf } from './state.js';
 import { clock, phaseText, rowLabel, stepText, titleOf } from './texts.js';
 
 const STEP_MS = 110;
@@ -17,7 +17,7 @@ export function tickerLines({ old, entry }) {
     return text && text !== stepText(old) ? [{ tone, text: `› ${text}` }] : [];
   }
   if (old?.state === entry.state) return [];
-  const names = (entry.result?.rows ?? []).slice(0, MAX_NAMES).map((r) => ({ tone, text: `${entry.kind === 'change' ? '→' : '≠'} ${rowLabel(r)}` }));
+  const names = (entry.result?.rows ?? []).slice(0, MAX_NAMES).map((r) => ({ tone, text: `${entry.kind === 'change' || r.field === 'finished' ? '→' : isMany(entry) ? '·' : entry.action === 'werteLesen' ? '‹' : '≠'} ${rowLabel(r)}` }));
   return [...names, { tone, text: `${clock(entry.end ?? entry.start)}  ${titleOf(entry)}` }];
 }
 

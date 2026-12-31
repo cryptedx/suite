@@ -25,7 +25,7 @@ export function fitArrows(box, input, texts) {
     measureCtx.font = cs.font;
     const text = Math.max(...list.map((x) => measureCtx.measureText(String(x)).width));
     let others = btns.offsetWidth;
-    for (const c of box.children) if (c !== input && c !== btns) others += c.offsetWidth;
+    for (const c of box.children) if (!c.contains(input) && c !== btns) others += c.offsetWidth;
     const need = Math.ceil(text) + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + others;
     const narrow = w - (parseFloat(getComputedStyle(box).borderLeftWidth) + parseFloat(getComputedStyle(box).borderRightWidth)) < need;
     box.classList.toggle('is-narrow', narrow);

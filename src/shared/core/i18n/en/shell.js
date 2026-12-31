@@ -38,8 +38,10 @@ export default {
   'Die Ansicht konnte nicht vom Server geladen werden.': 'The view could not be loaded from the server.',
   'Jetzt neu laden': 'Reload Now',
   'Bevorzugte Sprache': 'Preferred Language',
-  'Gilt für die Oberfläche und für Texte aus Produktdateien (knxprod). Die Oberfläche gibt es auf Deutsch und Englisch, bei anderen Sprachen auf Englisch. Enthält eine Produktdatei die gewählte Sprache nicht, wird ihre Grundsprache verwendet.':
-    'Applies to the interface and to texts from product files (knxprod). The interface is available in German and English, other languages show English. If a product file does not contain the chosen language, its default language is used.',
+  'Globale Einstellung: gilt für alle Werkzeuge der OpenKNX Suite': 'Global setting: applies to all tools of the OpenKNX Suite',
+  'Globale Einstellung: gilt für OpenKNX Editor und OpenKNX Gerätemanager': 'Global setting: applies to OpenKNX Editor and OpenKNX Device Manager',
+  'Gilt für die Oberfläche (Deutsch, Englisch) und Produktdateien. Fehlt die Sprache dort, gilt deren Grundsprache.':
+    'Applies to the interface (German, English) and product files. If a file lacks the language, its default is used.',
   'Gespeichert. Die Oberfläche wechselt nach dem Neuladen der Seite, Katalog und Geräte beim nächsten Öffnen.':
     'Saved. The user interface changes after reloading the page, the catalog and devices the next time they are opened.',
   'Gespeichert. Gilt für den Katalog und für Geräte, die ab jetzt geöffnet werden.': 'Saved. Applies to the catalog and to devices opened from now on.',
@@ -182,6 +184,8 @@ export default {
   'Das Projekt wurde nach {minutes} Minuten ohne Bedienung gesperrt.': 'The project was locked after {minutes} minutes without operation.',
   'Aufgaben': 'Tasks',
   'Server: keine Anfrage': 'Server: no request',
+  'Mit dem Server verbunden': 'Connected to the server',
+  'Keine Verbindung zum Server': 'No connection to the server',
   'Server: Daten werden gelesen …': 'Server: reading data …',
   'Server: wird gespeichert …': 'Server: saving …',
   'Oberfläche wird geladen …': 'Loading interface …',
@@ -291,8 +295,6 @@ export default {
   'Falsches Passwort.': 'Wrong password.',
   'Anmeldung fehlgeschlagen.': 'Sign-in failed.',
   'Bitte Passwort eingeben, um den Editor zu öffnen.': 'Enter the password to open the editor.',
-  'Passwort anzeigen': 'Show password',
-  'Passwort verbergen': 'Hide password',
   'Herstellericons laden': 'Load Manufacturer Icons',
   'Symbole der Hersteller von der KNX Association laden und im Katalogbaum zeigen': 'Load the manufacturer icons from the KNX Association and show them in the catalog tree',
   'Telegrammlänge (APDU)': 'Telegram length (APDU)',

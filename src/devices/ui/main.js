@@ -6,6 +6,7 @@ import { createDragCursor } from '../../shared/ui/drag-cursor.js';
 import { createTooltips } from '../../shared/ui/tooltip.js';
 import { createVendorImages } from '../../shared/ui/vendor-images.js';
 import { linkSuiteHome } from '../../shared/ui/suite-home-link.js';
+import { startSuiteClient } from '../../shared/ui/suite-client.js';
 import { setLogoTooltip } from '../../shared/ui/logo-tooltip.js';
 import { createCrumbBar } from './crumb-bar.js';
 import { ask } from '../../shared/ui/dialog.js';
@@ -34,6 +35,7 @@ import { chooseUsbMode } from './usb-mode.js';
 import { createUsbWatch } from './usb/usb-watch.js';
 import { createDeviceManager } from './device/device-manager.js';
 import { attachUnloadGuard } from './unload-guard.js';
+import { attachSearchOnView } from './search-on-view.js';
 import { createReloadWatch } from '../../shared/ui/reload-watch.js';
 import { openDialogCount } from '../../shared/ui/dialog-frame.js';
 import { wireStoreOffline, probeVia } from '../../shared/ui/store-offline.js';
@@ -84,7 +86,9 @@ const logout = createLogout({
   },
 });
 const logoMenu = createLogoMenu(document.body, { onStatus: logoStatus, logout });
-api.about().then((about) => { logoMenu.update({ about }); linkSuiteHome(about); setLogoTooltip(about, t('OpenKNX Gerätemanager')); editorHandoff.setSuite(about?.suite === true); aboutBoot = about?.boot ?? null; reloadWatch?.hello({ boot: aboutBoot }); }).catch(() => {});
+let suiteLink = null;
+let serverStatus = null;
+api.about().then((about) => { logoMenu.update({ about }); linkSuiteHome(about); setLogoTooltip(about, t('OpenKNX Gerätemanager')); editorHandoff.setSuite(about?.suite === true); suiteLink = startSuiteClient({ suite: about?.suite === true, app: 'devices' }); serverStatus?.attach(suiteLink); aboutBoot = about?.boot ?? null; reloadWatch?.hello({ boot: aboutBoot }); }).catch(() => {});
 useViewStorage(await loadViewStorage(api, { win: window }));
 splashStep(N_('Oberfläche wird aufgebaut …'), 88);
 const onUnlocked = () => { connectionSelect.refresh(); };
@@ -203,7 +207,8 @@ store.on((ev) => {
   }
 });
 const connectionSelect = wireConnectionSelect({ host: document.getElementById('connection-tools'), api, showNote: (text) => notify.setStatus(text, true), onActive: (key, info) => store.setKnxEffective(key, info), onManage: () => { tabs.select('settings'); showTab('settings'); } });
-const serverStatus = createServerStatus(document.getElementById('server-status'), api.busy);
+serverStatus = createServerStatus(document.getElementById('server-status'), api.busy);
+serverStatus.attach(suiteLink);
 let linkTimer = null;
 const stopBusyRefresh = api.busy.subscribe(() => { if (linkTimer === null) linkTimer = setTimeout(() => { linkTimer = null; connectionSelect.refresh(); }, 150); });
 const loaded = new Promise((resolve) => { const off = store.on((ev) => { if (ev.kind === 'loaded') { off(); resolve(); } }); setTimeout(resolve, 3000); });
@@ -226,4 +231,5 @@ const detachUnloadGuard = attachUnloadGuard(window, () => store.leaveBusy());
 const refreshDescription = () => { if (document.visibilityState !== 'hidden') descriptionMode.refresh(api); };
 window.addEventListener('focus', refreshDescription);
 document.addEventListener('visibilitychange', refreshDescription);
-window.addEventListener('pagehide', () => { reloadWatch.destroy(); storeOffline.destroy(); detachUnloadGuard(); stopWatchingLogin(); stopBusyRefresh(); clearTimeout(linkTimer); serverStatus.destroy(); connectionSelect.destroy(); notify.destroy(); store.detachUsb(); store.stop(); view?.destroy(); catalogView?.destroy(); settingsPage?.destroy(); devs.destroy(); tabs.destroy(); appMenu.destroy(); });
+const detachSearchOnView = attachSearchOnView(document, () => api.searchDevices());
+window.addEventListener('pagehide', () => { reloadWatch.destroy(); storeOffline.destroy(); detachUnloadGuard(); detachSearchOnView(); stopWatchingLogin(); stopBusyRefresh(); clearTimeout(linkTimer); serverStatus.destroy(); connectionSelect.destroy(); notify.destroy(); store.detachUsb(); store.stop(); view?.destroy(); catalogView?.destroy(); settingsPage?.destroy(); devs.destroy(); tabs.destroy(); appMenu.destroy(); });

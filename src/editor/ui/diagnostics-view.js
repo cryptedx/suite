@@ -1,3 +1,4 @@
+import { SECURE_ERROR_TEXT } from '../../shared/core/secure-error-text.js';
 import { el, NO_AUTOFILL } from '../../shared/ui/dom.js';
 import { diagKeyOf, viewHash } from '../../shared/ui/routes.js';
 import { AREAS, areaOf, isMonitorArea } from './diagnostics-tabs.js';
@@ -81,7 +82,16 @@ const DEFAULT_DPT = 'DPST-1-1';
 const SERVICE_TEXT = { write: 'GroupValue_Write', read: 'GroupValue_Read', response: 'GroupValue_Response' };
 const PRIO_TEXT = { system: N_('System'), normal: N_('Normal'), urgent: N_('Hoch'), low: N_('Niedrig') };
 const DIR_TEXT = { in: N_('vom Bus'), out: N_('zum Bus') };
-const EVENT_TEXT = { stop: { dir: N_('Stopp'), info: N_('Aufzeichnung wurde beendet') } };
+const RECONNECT_TEXT = N_('Verbindung verloren, verbinde neu …');
+const EVENT_TEXT = {
+  stop: { dir: N_('Stopp'), info: N_('Aufzeichnung wurde beendet') },
+  lost: { dir: N_('Offline'), info: RECONNECT_TEXT },
+  reconnected: { dir: N_('Online'), info: N_('Wieder verbunden') },
+  lostStop: { dir: N_('Stopp'), info: N_('Verbindung verloren, Aufzeichnung wurde beendet') },
+  cloudAuto: { dir: N_('Stopp'), info: N_('Projekt mit KNX Cloud Connect jetzt lesbar, Aufzeichnung wurde beendet – bitte neu starten') },
+  cloudClosed: { dir: N_('Stopp'), info: CLOUD_ERROR_TEXT.cloudClosed },
+  accessStop: { dir: N_('Stopp'), info: N_('Zugang zur Schnittstelle abgelehnt, Aufzeichnung wurde beendet') },
+};
 const BUSMON_REFUSED_TEXT = N_('Die Schnittstelle lehnt eine weitere Verbindung ab – sie ist vermutlich im Busmonitor-Modus.');
 const NO_FREE_MONITOR_TEXT = N_('Kein Gruppenmonitor frei: es laufen bereits {max} Gruppenmonitore.');
 const NO_CONNECTION_TEXT = N_('Keine Verbindung frei oder verfügbar.');
@@ -112,6 +122,7 @@ const ERROR_TEXT = {
   secureServer: N_('Die Schnittstelle weist sich nicht mit dem hinterlegten Authentifizierungscode aus – der Code oder das Gerät stimmt nicht.'),
   secureSession: N_('Die gesicherte Sitzung mit der Schnittstelle konnte nicht aufgebaut werden ({detail}).'),
   routingKeyMissing: N_('Das Routing ist gesichert (KNX IP Secure), es fehlt der Backbone Key.'),
+  ...SECURE_ERROR_TEXT,
   ...CLOUD_ERROR_TEXT,
   ...USB_ERROR_TEXT,
   unsupported: N_('Dieses Gerät unterstützt das Schalten des Programmiermodus nicht.'), noReply: N_('Das Gerät antwortet nicht.'),
@@ -146,7 +157,7 @@ const busColumns = () => [
   { key: 'hops', title: t('Hop') }, { key: 'type', title: t('Typ'), sample: 'PropertyValue_Response' },
   { key: 'dpt', title: t('DPT'), sample: '14.056 Leistung (W)', grow: 1 }, { key: 'info', title: t('Info'), sample: '43 77 00 00 | 247 W', grow: 2 },
   { key: 'ack', title: t('Iack'), tip: t('Bestätigung des Busses (ACK, NAK, BUSY)'), sample: 'BUSY' },
-  { key: 'ts', title: t('Zeitstempel'), hidden: true, sample: '65535' }, { key: 'frame', title: t('Rahmen'), hidden: true, grow: 1, sample: 'bc 11 fc 0e 07 e1 00 80 0c' },
+  { key: 'ts', title: t('Zeitstempel'), hidden: true, sample: '65535' }, { key: 'frame', title: t('Rahmen'), hidden: true, grow: 1, sample: 'BC 11 FC 0E 07 E1 00 80 0C' },
 ];
 
 const monitorSearchColumns = () => ({
@@ -184,6 +195,8 @@ function destinationPlace(tg, names) {
   if (tg.group) return tg.broadcast || tg.dst === 0 ? { func: '', part: '' } : { func: names.gaFuncs?.get(tg.dst) ?? '', part: names.gaParts?.get(tg.dst) ?? '' };
   return { func: '', part: names.parts?.get(tg.dst) ?? '' };
 }
+const hexUpper = (text) => text?.toUpperCase();
+const apciHex = (apci) => `0x${hexUpper(apci.toString(16).padStart(3, '0'))}`;
 export function telegramCells(tg, names, dpts = null) {
   const lang = uiLang();
   if (tg.event) {
@@ -215,8 +228,8 @@ export function busmonCells(tg, names, dpts = null, ack = '') {
     return { ...empty, id: String(tg.id), time: timeText(tg.time), dir: t(ev.dir), info: t(ev.info) };
   }
   const lang = uiLang();
-  const base = { ...empty, id: String(tg.id), time: timeText(tg.time), dir: tg.via === 'routing' ? ROUTING_SERVICE : BUSMON_SERVICE, flags: busmonFlags(tg), ts: tg.timestamp === null || tg.timestamp === undefined ? '' : String(tg.timestamp), frame: tg.frame ?? '' };
-  const hexFrame = (tg.frame ?? '').toUpperCase();
+  const base = { ...empty, id: String(tg.id), time: timeText(tg.time), dir: tg.via === 'routing' ? ROUTING_SERVICE : BUSMON_SERVICE, flags: busmonFlags(tg), ts: tg.timestamp === null || tg.timestamp === undefined ? '' : String(tg.timestamp), frame: hexUpper(tg.frame ?? '') };
+  const hexFrame = base.frame;
   if (tg.frameKind === 'ack') return { ...base, type: ACK_TEXT[tg.ack] ?? '', info: hexFrame };
   if (tg.frameKind === 'unknown') return { ...base, type: t('Unbekannter Rahmen'), info: hexFrame };
   const ga = tg.group && !tg.broadcast ? names.gas.get(tg.dst) : null;
@@ -226,7 +239,7 @@ export function busmonCells(tg, names, dpts = null, ack = '') {
     dstName: (tg.group ? ga?.name : addressName(names.devices.get(tg.dst))) ?? '', srcPart: names.parts?.get(tg.src) ?? '', ...destinationPlace(tg, names),
   };
   if (tg.frameKind === 'poll') return { ...common, type: 'L_Poll_Data', info: String(tg.expected ?? '') };
-  const type = tg.serviceName ?? (tg.apci === null || tg.apci === undefined ? t('Sonstiges') : t('APCI {apci}', { apci: `0x${tg.apci.toString(16).padStart(3, '0')}` }));
+  const type = tg.serviceName ?? (tg.apci === null || tg.apci === undefined ? t('Sonstiges') : t('APCI {apci}', { apci: apciHex(tg.apci) }));
   return {
     ...common, prio: t(PRIO_TEXT[tg.prio] ?? PRIO_TEXT.low), hops: String(tg.hops ?? ''), type: withSeq(tg, secureType(tg, type)), ack: ack ? ACK_TEXT[ack] : '', dpt: dptLabel(ga?.dpt, dpts),
     info: infoOf(tg, ga?.dpt, values, lang),
@@ -726,7 +739,8 @@ export function createDiagnosticsView(ctx, { viewId = 'main', key = viewId, stor
     if (connection) { st.connSel?.refresh?.(); return; }
     if (blocked) { redraw(); syncTabBadges(); return; }
     if (error) { noteError(error?.message ?? String(error)); return; }
-    if (st.starting !== id && !reports.starting(id)) noteStatus(st.status?.error);
+    if (st.starting !== id && !reports.starting(id)) seenStatus(id);
+    if (!!st.status?.reconnect !== !!st.reconnecting) { st.reconnecting = !!st.status?.reconnect; if (isActive()) ctx.renderProps?.(); }
     if (reset) { st.match = null; resetSelection(); if (isActive()) ctx.renderProps?.(); }
     if (changed) { redraw(reset ? 'rebuild' : 'live'); syncTabBadges(); }
   }
@@ -777,15 +791,33 @@ export function createDiagnosticsView(ctx, { viewId = 'main', key = viewId, stor
     });
   }
 
-  async function act(fn) {
+  function seenStatus(id) {
+    const s = st.status;
+    if (st.awaitStart !== id) { noteError(''); return; }
+    if (s?.running && !s.error && !s.connected && !s.reconnect) return;
+    st.awaitStart = null;
+    if (!s?.error || s.link) { noteError(''); return; }
+    forceReport = true;
+    try { noteStatus(s.error); } finally { forceReport = false; }
+  }
+
+  async function act(fn, { starts = false } = {}) {
     const tab = st.tab;
-    try { const s = await fn(tab); if (s && st.tab === tab) { forceReport = true; try { noteStatus(st.status?.error); } finally { forceReport = false; } } } catch (e) {
+    try {
+      const s = await fn(tab);
+      if (starts && s && st.tab === tab) {
+        forceReport = true;
+        try { noteStatus(st.status?.error); } finally { forceReport = false; }
+        const now = st.status;
+        if (now?.running && !now.connected && !now.error && !now.reconnect) st.awaitStart = tab;
+      }
+    } catch (e) {
       if (st.tab === tab) failNow(createErrorText(e, st.area));
     }
     if (st.tab === tab) redraw();
     syncTabBadges();
   }
-  const start = () => { const id = st.tab; reports.begin(id); return act(startRun).finally(() => reports.end(id)); };
+  const start = () => { const id = st.tab; reports.begin(id); st.awaitStart = null; return act(startRun, { starts: true }).finally(() => reports.end(id)); };
   const startRun = async (id) => {
     st.starting = id;
     try {
@@ -798,7 +830,7 @@ export function createDiagnosticsView(ctx, { viewId = 'main', key = viewId, stor
       return r;
     } finally { if (st.starting === id) st.starting = null; }
   };
-  const stop = () => act((id) => core.stop(id));
+  const stop = () => { st.awaitStart = null; return act((id) => core.stop(id)); };
   const clear = () => act(async (id) => { const s = await core.clear(id); st.match = null; resetSelection(); ctx.renderProps?.(); return s; });
 
   function refuse(text) { ctx.setStatus?.(text, 'hint'); }
@@ -1359,6 +1391,16 @@ export function createDiagnosticsView(ctx, { viewId = 'main', key = viewId, stor
     const bad = isBus() && (r.tg.ack === 'nak' || r.tg.ack === 'busy' || r.ack?.ack === 'nak' || r.ack?.ack === 'busy' || r.tg.fcsOk === false || r.tg.lengthOk === false || Object.values(r.tg.status ?? {}).some((v) => v === true));
     return `diag-${r.tg.dir}${bad ? ' diag-bad' : ''}${r.tg.secure ? ' diag-secure' : ''}`;
   };
+  function eventCells(cells) {
+    const cs = columnState(storeKey(), columnsNow(), DEFAULT_SORT);
+    const shown = cs.order.filter((k) => !cs.hidden.has(k));
+    const filled = ['dir', 'time', 'id'];
+    let at = Math.max(0, shown.indexOf(filled.find((k) => shown.includes(k))));
+    for (let i = at + 1; i < shown.length && i <= at + 3; i++) if (filled.includes(shown[i])) at = i;
+    const key = shown[at];
+    if (!key || key === 'info') return cells;
+    return { ...cells, info: el('span', 'diag-event-info', { text: cells.info }), [key]: el('span', '', {}, cells[key] ?? '', el('span', 'diag-event-note', { 'data-note': cells.info })) };
+  }
   function redrawTable(mode = 'rebuild') {
     const box = q('.diag-telegrams');
     if (!box) return;
@@ -1403,7 +1445,7 @@ export function createDiagnosticsView(ctx, { viewId = 'main', key = viewId, stor
         row: (r) => {
           const tr = el('tr', `${isMarked(r.tg.id) ? 'selected ' : ''}${rowClass(r)}`, { 'data-telegram': String(r.tg.id) });
           const lead = r.tg.event ? el('span', '', { 'aria-hidden': 'true' }) : el('span', `mdi mdi-${r.tg.dir === 'out' ? 'arrow-left-bold-outline' : 'arrow-right-bold-outline'}`, { 'aria-hidden': 'true' });
-          return { tr, cells: r.cells, lead };
+          return { tr, cells: r.tg.event ? eventCells(r.cells) : r.cells, lead };
         },
       });
       if (!n) {
@@ -2213,10 +2255,10 @@ export function createDiagnosticsView(ctx, { viewId = 'main', key = viewId, stor
   function info(tg) {
     return el('div', 'details', {},
       el('header', 'details-head', {}, el('h2', '', { text: t('Telegramm {n}', { n: rowNumber(tg.id) }) }), el('div', 'muted', { text: t('cEMI-Rahmen') })),
-      dsec(t('cEMI'), [[t('Rahmen'), tg.raw], [t('Art'), tg.kind], [t('APCI'), tg.apci === null ? '' : `0x${tg.apci.toString(16).padStart(3, '0')}`],
+      dsec(t('cEMI'), [[t('Rahmen'), hexUpper(tg.raw)], [t('Art'), tg.kind], [t('APCI'), tg.apci === null ? '' : apciHex(tg.apci)],
         [t('Kurze Daten (≤ 6 Bit)'), tg.small ? t('Ja') : t('Nein')]]));
   }
-  const connState = (s) => (!s?.running ? t('Angehalten') : s.connected ? t('Verbunden') : s.waiting ? t('Wartet auf die Schnittstelle …') : t('Verbinde …'));
+  const connState = (s) => (!s?.running ? t('Angehalten') : s.reconnect ? t(RECONNECT_TEXT) : s.connected ? t('Verbunden') : s.waiting ? t('Wartet auf die Schnittstelle …') : t('Verbinde …'));
   const kindOf = (s) => (!s?.connection ? '' : s.connection.kind === 'routing' ? t('Routing') : s.connection.kind === 'usb' ? t('USB') : t('Tunnel'));
   const connName = (s) => (s?.connection?.kind === 'usb' && st.connSel?.nameOf?.(s.connection.key)) || (s?.connection?.name ?? '');
   const usbInfoRows = (s) => usbRows(s?.connection?.usb, usbUse(), { live: !!s?.connected });
@@ -2280,7 +2322,7 @@ export function createDiagnosticsView(ctx, { viewId = 'main', key = viewId, stor
     const ix = indexOfId(tg.id);
     const c = busCells(tg, ix);
     const ackRec = ackRecAt(ix);
-    const ackText = ackRec ? `${c.ack} (${ackRec.frame.toUpperCase()}, ${timeText(ackRec.time)})` : c.ack;
+    const ackText = ackRec ? `${c.ack} (${hexUpper(ackRec.frame)}, ${timeText(ackRec.time)})` : c.ack;
     const ga = tg.group && !tg.broadcast ? st.names.gas.get(tg.dst) : null;
     const head = tg.frameKind === 'ack' ? c.type : `${c.dst}${c.dstName ? ` ${c.dstName}` : ''}`;
     const frame = tg.frameKind === 'frame' || tg.frameKind === 'poll';
@@ -2300,7 +2342,7 @@ export function createDiagnosticsView(ctx, { viewId = 'main', key = viewId, stor
     const s = tg.status;
     return el('div', 'details', {},
       el('header', 'details-head', {}, el('h2', '', { text: t('Rahmen {n}', { n: rowNumber(tg.id) }) }), el('div', 'muted', { text: tg.via === 'routing' ? ROUTING_SERVICE : BUSMON_SERVICE })),
-      dsec(t('Rohdaten'), [[t('Rahmen'), tg.frame], [t('cEMI'), tg.raw], [t('APCI'), tg.apci === null || tg.apci === undefined ? '' : `0x${tg.apci.toString(16).padStart(3, '0')}`],
+      dsec(t('Rohdaten'), [[t('Rahmen'), hexUpper(tg.frame)], [t('cEMI'), hexUpper(tg.raw)], [t('APCI'), tg.apci === null || tg.apci === undefined ? '' : apciHex(tg.apci)],
         [t('Prüfoktett'), tg.fcsOk === null || tg.fcsOk === undefined ? null : tg.fcsOk ? t('korrekt') : t('falsch')],
         [t('Länge'), tg.lengthOk === null || tg.lengthOk === undefined ? null : tg.lengthOk ? t('korrekt') : t('falsch')]]),
       dsec(t('Status der Schnittstelle'), s ? [[t('Rahmenfehler'), yesNo(s.frameError)], [t('Bitfehler'), yesNo(s.bitError)], [t('Paritätsfehler'), yesNo(s.parityError)],

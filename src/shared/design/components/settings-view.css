@@ -7,6 +7,8 @@
 .settings-section-icon { flex: none; font-size: 24px; line-height: 24px; color: var(--color-icon-active); }
 .settings-section-title { flex: 1; min-width: 0; margin: 0; font-size: var(--font-size-home); font-weight: var(--font-weight-normal); color: var(--color-icon-active); }
 .settings-section-head > .tool-btn { margin-right: -8px; }
+.settings-section-head.has-scope .settings-section-title { flex: 0 1 auto; }
+.settings-scope { flex: none; margin: 0 auto 0 -6px; font-size: 14px; line-height: 14px; color: var(--color-text-muted); opacity: .6; cursor: default; }
 .settings-field { max-width: 360px; }
 .settings-section[data-section="extensions"] { grid-column: 1 / -1; }
 .settings-section .project-setting { gap: 6px; }
@@ -73,10 +75,10 @@
 .settings-master-list { display: flex; flex-direction: column; }
 .settings-master-table { max-height: 260px; overflow: auto; border: 1px solid var(--color-border-tab); border-top: 0; background: var(--color-surface); }
 .settings-keyring-unlock { display: flex; align-items: center; gap: 8px; max-width: 480px; }
-.settings-keyring-password { flex: 1; min-width: 0; box-sizing: border-box; }
+.settings-keyring-password { min-width: 0; box-sizing: border-box; }
 
 .settings-token-row { display: flex; align-items: center; gap: 8px; }
-.settings-token-input { flex: 0 1 420px; min-width: 120px; }
+.settings-token-row > .secret-field { flex: 0 1 420px; min-width: 120px; }
 .settings-section .tool-btn { border-color: var(--color-text-border); background: var(--color-button-bg); }
 .settings-section .tool-btn:hover:not(:disabled) { background: var(--color-surface-hover); border-color: var(--color-button-hover-border); }
 .settings-section .tool-btn:disabled { background: var(--color-button-disabled-bg); border-color: var(--color-button-disabled-border); color: var(--color-button-disabled-text); }

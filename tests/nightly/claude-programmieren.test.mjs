@@ -47,12 +47,16 @@ test('Vorbereiten berührt den Bus nicht und lehnt ab, was über das eine Gerät
   for (const art of [undefined, 'alles', 'full', '__proto__']) await abgelehnt('ungueltigeEingabe', 'programmierenVorbereiten', { adresse: ADRESSE, art });
   await abgelehnt('nurImFenster', 'programmierenVorbereiten', { adresse: ADRESSE, art: 'ganz' }); // Adresse laut Projekt nie vergeben
   projects.setLoaded(prj, dev, { set: ['address'] });
+  // Nach dem Umadressieren hört das echte Gerät noch auf die alte Adresse
+  const { nachher } = await gut('geraetUmadressieren', { geraet: ADRESSE, adresse: ADRESSE.replace(/\d+$/, '77') });
+  assert.match((await abgelehnt('nurImFenster', 'programmierenVorbereiten', { adresse: nachher.adresse, art: 'ganz' })).error, /Adresse noch nicht bekommen/);
+  await gut('zuruecknehmen');
   await abgelehnt('nurGanz', 'programmierenVorbereiten', { adresse: ADRESSE, art: 'teilweise' });
   const v = await vorbereiten('ganz');
   assert.deepEqual([v.geraet.adresse, v.verbindung.verbindung, v.schreibt, v.offenLautProjekt], [ADRESSE, x.verbindung, ['Applikation', 'Parameter', 'Gruppenadressen'], ['Applikation', 'Parameter', 'Gruppenadressen']]);
   const plan = L.programHooks.plan;
   const { createProgramActions } = await import('../../src/editor/server/claude/program.js');
-  const mit = (item, base = {}) => createProgramActions({ store: projects, approvals: createApprovals(), plan: async (o) => ({ ...await plan(o), ...item }), base: { deviceAt: () => d(), fixedConnection: () => v.verbindung, onlyThisDevice: () => {}, isInterface: () => false, ...base } }).actions.programmierenVorbereiten({ prj, adresse: ADRESSE, art: 'ganz' }, () => {});
+  const mit = (item, base = {}) => createProgramActions({ store: projects, approvals: createApprovals(), plan: async (o) => ({ ...await plan(o), ...item }), base: { guardNote: () => ({}), deviceAt: () => d(), fixedConnection: () => v.verbindung, onlyThisDevice: () => {}, isInterface: () => false, ...base } }).actions.programmierenVorbereiten({ prj, adresse: ADRESSE, art: 'ganz' }, () => {});
   assert.ok((await mit({})).freigabe);
   for (const [item, base] of [[{ secureOff: {} }], [{ mask: 0x091a }], [{ mask: 0x57b0 }], [{ ipEnabled: true }], [{ segmentCoupler: true }], [{}, { isInterface: () => true }]]) await assert.rejects(mit(item, base), (e) => e.extra?.code === 'nurImFenster', JSON.stringify(item));
   // Die Adressen der Schnittstelle und ihrer Tunnel gehören der Verbindung selbst
@@ -62,12 +66,26 @@ test('Vorbereiten berührt den Bus nicht und lehnt ab, was über das eine Gerät
   assert.deepEqual([L.program.latest(), L.device.latestInfo()], [null, null]);
 });
 
+test('Während des Planens ist das Gerät belegt, danach wieder frei', async (t) => {
+  const { planning } = L.programHooks;
+  t.after(() => { L.programHooks.planning = planning; });
+  const ablauf = [];
+  L.programHooks.planning = (project, devices) => { ablauf.push([project, devices]); const frei = planning(project, devices); return () => { ablauf.push('frei'); frei(); }; };
+  const plan = L.programHooks.plan({ project: prj, kind: 'full', device: dev });
+  assert.deepEqual(ablauf, [[prj, [dev]]]);
+  await plan;
+  assert.equal(ablauf.at(-1), 'frei');
+  ablauf.length = 0;
+  await assert.rejects(L.programHooks.plan({ project: prj, kind: 'full', device: 'gibt-es-nicht' }));
+  assert.equal(ablauf.at(-1), 'frei');
+});
+
 test('Freigabe hängt auch an den Schlüsseln und Tabellen für KNX Secure', async () => {
   const { createProgramActions } = await import('../../src/editor/server/claude/program.js');
   const plan = L.programHooks.plan;
   let schluessel = 1; let gelesen = 0;
   const secure = { keys: () => ({ toolKey: Uint8Array.of(schluessel) }), tables: () => ({ groupKeys: new Map([[1, 'a']]) }) };
-  const base = { deviceAt: () => d(), fixedConnection: () => ({ verbindung: 'v' }), onlyThisDevice: () => {}, isInterface: () => false, notBusy: () => {}, add: async (o) => { await o.settled; return o; } };
+  const base = { guardNote: () => ({}), deviceAt: () => d(), fixedConnection: () => ({ verbindung: 'v' }), onlyThisDevice: () => {}, isInterface: () => false, notBusy: () => {}, add: async (o) => { await o.settled; return o; } };
   const { actions } = createProgramActions({ store: projects, approvals: createApprovals(), plan: async (o) => ({ ...await plan(o), secure }), device: { startInfo: () => { gelesen++; throw new Error('darf nicht lesen'); } }, base });
   const v = await actions.programmierenVorbereiten({ prj, adresse: ADRESSE, art: 'ganz' }, () => {});
   assert.doesNotMatch(JSON.stringify(v), /toolKey|groupKeys/);

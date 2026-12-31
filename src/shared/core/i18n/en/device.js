@@ -182,6 +182,7 @@ export default {
   'Keine Hilfe verfügbar': 'No help available',
 
   'passt nicht ins Parameterfeld: {used} von {max} Byte, {charset}': 'does not fit into the parameter field: {used} of {max} bytes, {charset}',
+  'Ein Zeichen ist im Zeichensatz {charset} nicht darstellbar (im Speicher „?“)': 'A character cannot be represented in character set {charset} (stored as "?")',
   'Zeichen „{char}“ ist im Zeichensatz {charset} nicht darstellbar (im Speicher „?“)': 'Character "{char}" cannot be represented in character set {charset} (stored as "?")',
   'Warnung': 'Warning',
   '{used} von {max} Byte, {charset}': '{used} of {max} bytes, {charset}',

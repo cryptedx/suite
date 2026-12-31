@@ -6,7 +6,7 @@ import { createStatusNotify } from './status-notify.js';
 import { isUnreachable } from '../platform/api-client.js';
 import { singleLine } from '../core/format.js';
 import { createShellTab, renderShellTabs } from './shell-tab.js';
-import { renderSettingsView } from './settings-view.js';
+import { renderSettingsView, releaseSettingsView } from './settings-view.js';
 import { createStartView } from './start-view.js';
 import { createTabScroller } from './tab-scroller.js';
 import { t } from './i18n.js';
@@ -105,6 +105,7 @@ export function createShell(ctx) {
     const vr = parseViewHash(location.hash);
     const settingsHost = $('#settings');
     if (settingsHost) settingsHost.hidden = vr?.view !== 'settings';
+    if (settingsHost && vr?.view !== 'settings') releaseSettingsView(settingsHost);
     const diagHost = $('#diagnostics');
     if (diagHost) diagHost.hidden = !(ctx.diagnostics && vr?.view === 'diagnostics');
     ctx.diagnostics?.showTools?.(vr?.view === 'diagnostics');
@@ -265,7 +266,10 @@ export function createShell(ctx) {
 
   const busyApi = ctx.config.api?.busy && ctx.config.api.transport === 'http' ? ctx.config.api.busy : null;
   const serverEl = busyApi ? $('#server-status') : null;
-  if (serverEl) createServerStatus(serverEl, busyApi);
+  if (serverEl) {
+    ctx.serverStatus = createServerStatus(serverEl, busyApi);
+    ctx.serverStatus.attach(ctx.clientLink);
+  }
 
   let scroller = null;
   let scrollerHost = null;

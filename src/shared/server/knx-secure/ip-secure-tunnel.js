@@ -5,11 +5,9 @@ import {
   SECURE_SERVICE as SV, SESSION_STATUS as ST, createSessionKeys, passwordHash, deviceAuthenticationCode, sessionResponseMac, sessionAuthenticateMac,
   buildSessionRequest, buildSessionAuthenticate, buildSessionStatus, parseSessionResponse, buildWrapper, parseWrapper, openWrapper, equalBytes, SEQ_MAX,
 } from './ip-secure-wire.js';
-import { TUNNEL_SERVICE } from '../../core/knxip-tunnel.js';
 
 export const IP_SECURE_TIMING = { connectMs: 5000, responseMs: 10000, statusMs: 10000, keepaliveMs: 14000 };
 const MAX_FRAME = 4096;
-const PLAIN_ALLOWED = new Set([TUNNEL_SERVICE.TUNNELING_REQUEST, TUNNEL_SERVICE.DISCONNECT_REQUEST]);
 
 export class IpSecureError extends Error {
   constructor(code, detail = '') { super(detail || code); this.name = 'IpSecureError'; this.code = code; this.detail = detail; }
@@ -34,8 +32,6 @@ export function openSecureSocket({
     let sessionId = 0;
     let seqOut = 0;
     let seqIn = -1;
-    let seenWrappedRequest = false;
-    let plainSeen = false;
     let clientKeys = null;
     let serverPublic = null;
     let wait = null;
@@ -103,17 +99,6 @@ export function openSecureSocket({
         return;
       }
       if (stage !== 'open' || service === SV.WRAPPER || service === SV.SESSION_REQUEST || service === SV.SESSION_RESPONSE || service === SV.SESSION_AUTHENTICATE) return;
-      if (service === TUNNEL_SERVICE.TUNNELING_REQUEST) seenWrappedRequest = true;
-      deliver(inner);
-    }
-    // Manche Schnittstelle schickt die Telegramme eines gesicherten Tunnels unverschlüsselt. Ohne sie bliebe der Tunnel stumm.
-    // Angenommen werden sie nur, bis das erste verschlüsselte Telegramm kommt (wie xknx, PR 2009).
-    function onPlain(f, service) {
-      if (stage !== 'open' || seenWrappedRequest || !PLAIN_ALLOWED.has(service)) return;
-      if (!plainSeen) { plainSeen = true; out.emit('plain'); }
-      deliver(f);
-    }
-    function deliver(inner) {
       out.emit('message', Buffer.from(inner), { address: ip, port, family: 'IPv4', size: inner.length });
     }
     function onWrapper(f) {
@@ -129,7 +114,6 @@ export function openSecureSocket({
       const service = (f[2] << 8) | f[3];
       if (service === SV.SESSION_RESPONSE && stage === 'response') onResponse(f);
       else if (service === SV.WRAPPER) onWrapper(f);
-      else onPlain(f, service);
     }
     sock.on('data', (d) => {
       buf = buf.length ? Buffer.concat([buf, d]) : Buffer.from(d);

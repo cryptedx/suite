@@ -1,4 +1,4 @@
-import { setUiLang, uiLang, t, createLogin, uiLangForLang, installRegionMark, installOverlayScrollbars, createTooltips, createVendorImages, linkSuiteHome, setLogoTooltip, createAppContextMenu, createLogoMenu, createLogout, createStatusNotify, ask, createReloadWatch, openDialogCount, wireStoreOffline, probeVia, N_, splashDone, createSettingsKey } from './bridge/editor-ui.mjs';
+import { setUiLang, uiLang, t, createLogin, uiLangForLang, installRegionMark, installOverlayScrollbars, createTooltips, createVendorImages, linkSuiteHome, setLogoTooltip, createAppContextMenu, createLogoMenu, createLogout, createStatusNotify, ask, createReloadWatch, openDialogCount, wireStoreOffline, probeVia, N_, splashDone, startSuiteClient, createSettingsKey } from './bridge/editor-ui.mjs';
 import en from '../i18n/en/virtual.js';
 import { createApi } from './api.js';
 import { createPlantStore } from './plant-store.js';
@@ -32,14 +32,15 @@ globalThis.__splash?.lang?.(uiLang());
 splashStep(N_('Übersetzungen …'), 84);
 const logoStatus = (msg, err) => notify.setStatus(msg, err);
 const logoMenu = createLogoMenu(document.body, { onStatus: logoStatus, logout: createLogout({ api, onStatus: logoStatus, settle: () => api.watchWrites()() }) });
-api.about().then((about) => { logoMenu.update({ about }); linkSuiteHome(about); setLogoTooltip(about, 'OpenKNX Virtual'); }).catch(() => {});
+let shell = null;
+let suiteLink = null;
+api.about().then((about) => { logoMenu.update({ about }); linkSuiteHome(about); setLogoTooltip(about, 'OpenKNX Virtual'); suiteLink = startSuiteClient({ suite: about?.suite === true, app: 'virtual' }); shell?.attachLink(suiteLink); }).catch(() => {});
 document.title = t('OpenKNX Virtual');
 
 const notify = createStatusNotify({ statusEl: null, ask });
 createAppContextMenu({ onStatus: (msg, err) => notify.setStatus(msg, err) });
 
 const store = createPlantStore(api);
-let shell = null;
 let shown = uiLang();
 
 function applyLang(chosen) {
@@ -59,6 +60,7 @@ shell = createAppShell({
   onSettings: (settings) => applyLang(settings.lang),
 });
 createSettingsKey();
+shell.attachLink(suiteLink);
 const reloadWatch = createReloadWatch({ guardKey: 'openknx.virtual.bootReload', busy: () => openDialogCount() > 0, reload: () => { try { api.auth.stash(); } catch { } location.reload(); } });
 store.on((ev) => {
   if (ev.kind === 'settings') applyLang(ev.settings.lang);

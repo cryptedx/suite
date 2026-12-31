@@ -750,7 +750,7 @@ function localizeProjectDevices(project, entries, want = 'de-DE') {
 }
 
 export {
-  META_VERSION, readMeta, metaFields, realCounts, findSameVersion, sameAppId, chosenProduct, holdsProduct, hardwareItemFor, shownItem, deviceProduct, globalEntryOf, planVersionCleanup, applyVersionCleanup, latestStateIndex, movedAt, stateAt, fassungenOf, pickFassung, fassungAllowed, mapAppId, fassungSummary, entryName, entrySummary, conflictSummary, supersededBy, supersedesFor, remapState,
+  META_VERSION, readMeta, metaFields, realCounts, findSameVersion, sameAppId, withoutHash, chosenProduct, holdsProduct, hardwareItemFor, shownItem, deviceProduct, globalEntryOf, planVersionCleanup, applyVersionCleanup, latestStateIndex, movedAt, stateAt, fassungenOf, pickFassung, fassungAllowed, mapAppId, fassungSummary, entryName, entrySummary, conflictSummary, supersededBy, supersedesFor, remapState,
   metaStale, ownAppsOnly, rebuiltEntry, pickText, localizeCatalog, localizeProjectDevices, itemName, replacesInZip, hardwareOf, appNameTr, appName, schemaInZip, hasSchema, manufacturerName, openKnxMaker, displayManufacturer, displayManufacturerOf, makerSymbol, makerIconId, compareMakers, MAKER_OPENKNX, MAKER_PRIVATE, catalogItemRefs, hardwareProducts, hardwareHasAp2, hardware2Programs, pickHardware2Program, hardware2ProgramOf, isPeiProgramXml, primaryAppId, peiInZip, hardwareCouplerCapabilities, hardwareNoDownloadWithoutPlugin, hardwareNoPluginAppIds, hardwareFlagsOfProduct, hardware2ProgramMedia,
   dict, readTranslations, textI18n,
 };

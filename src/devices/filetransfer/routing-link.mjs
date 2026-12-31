@@ -39,9 +39,9 @@ export async function openRoutingLink({ target, createSocket = (o) => dgram.crea
   let key = null;
   let open = false;
   try { open = Boolean(routingOpen?.()); } catch { open = false; }
-  if (target.secured && !open) {
-    try { key = routingKey?.() ?? null; } catch { key = null; }
-    if (!key) throw new TunnelError('routingKeyMissing');
+  if (!open) {
+    try { key = routingKey?.(target) ?? null; } catch { key = null; }
+    if (!key && target.secured) throw new TunnelError('routingKeyMissing');
   }
   const group = target.multicast || KNXIP_MULTICAST;
   const socket = createSocket({ type: 'udp4', reuseAddr: true });

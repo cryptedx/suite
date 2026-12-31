@@ -5,8 +5,9 @@ import { N_ } from '../core/i18n.js';
 import { createSplitButton } from './split-button.js';
 import { createProgramButton } from './program-button.js';
 import { createToolbarFit } from './toolbar-fit.js';
+import { createGuardShield } from './guard-panel.js';
 
-const PRIO = { program: 0, share: 1, split: 2, takeover: 3 };
+const PRIO = { program: 0, share: 1, split: 2, takeover: 3, guard: 4 };
 
 export function createProjectBar(toolbar, props) {
   let p = { crumbs: [], ...props };
@@ -34,7 +35,9 @@ export function createProjectBar(toolbar, props) {
     el('span', 'mdi mdi-share-variant-outline'), el('span', 'tool-btn-text', { text: t('Projekt teilen') }));
   shareBtn.dataset.fitPrio = String(PRIO.share);
   shareBtn.addEventListener('click', () => { if (alive) p.onShare?.(); });
-  const fixed = el('span', 'project-actions project-actions--fixed', {}, program, shareBtn, split.element);
+  let toolFit = null;
+  const shield = p.guard ? createGuardShield(p.guard, { prio: PRIO.guard, onChange: () => { if (toolFit) fit(); } }) : null;
+  const fixed = el('span', 'project-actions project-actions--fixed', {}, program, shareBtn, split.element, ...(shield?.nodes ?? []));
   const place = () => { const tail = toolbar.querySelector('#connection-tools'); if (fixed.nextElementSibling !== tail || fixed.parentElement !== toolbar) toolbar.insertBefore(fixed, tail); };
   const tools = toolbar.querySelector('#nav-tools');
   if (tools) tools.after(nav); else toolbar.prepend(nav);
@@ -46,6 +49,7 @@ export function createProjectBar(toolbar, props) {
 
   function apply() {
     nav.hidden = fixed.hidden = !!p.hidden;
+    shield?.show(p.hidden ? null : p.guardProject ?? null);
     split.element.hidden = p.split === undefined;
     shareBtn.hidden = !p.onShare;
     if (p.readOnly) { if (!readOnlyMark.isConnected) { crumbs.after(readOnlyMark); fixed.prepend(takeOverBtn); } } else { readOnlyMark.remove(); takeOverBtn.remove(); }
@@ -69,7 +73,7 @@ export function createProjectBar(toolbar, props) {
     const cur = crumbs.querySelector('.is-current > span:not(.project-crumb-icon)');
     return short || !!(cur && cur.scrollWidth > cur.clientWidth);
   };
-  const toolFit = createToolbarFit(fixed, { after: pathShort });
+  toolFit = createToolbarFit(fixed, { after: pathShort });
   function fit() { if (!toolFit.update()) pathShort(); }
   apply();
 
@@ -84,6 +88,7 @@ export function createProjectBar(toolbar, props) {
       path.destroy();
       split.destroy();
       programButton.destroy();
+      shield?.destroy();
       nav.remove();
       fixed.remove();
     },

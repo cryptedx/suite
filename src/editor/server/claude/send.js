@@ -1,4 +1,5 @@
 // Genau ein Telegramm (GroupValueWrite) an eine Gruppenadresse des Projekts. Was daran hängt, reagiert sofort.
+import { abortError } from '../../../shared/core/abort.js';
 import { buildGroupCemi } from '../../../shared/core/cemi.js';
 import { gaNumber, gaOf, walkGa } from '../../../shared/core/group-addresses.js';
 import { KNXIP_MULTICAST } from '../../../shared/core/knxip.js';
@@ -14,10 +15,9 @@ import { bad, only, refuse } from './device.js';
 const MAX_BYTES = 14;
 const SHOWN = 30;
 const CON_MS = 3000;
-const abortError = () => Object.assign(new Error('Abgebrochen'), { name: 'AbortError' });
 
 // Szenen zählen hier wie im Fenster und in der ETS ab 1, im Telegramm ab 0
-const SCENES = { 17: null, 18: 'learn', 26: 'inactive' };
+export const SCENES = { 17: null, 18: 'learn', 26: 'inactive' };
 function sceneValue(main, wert) {
   const zero = (n) => { if (!Number.isInteger(n) || n < 1 || n > 64) throw bad('Szenen gehen von 1 bis 64.'); return n - 1; };
   if (!SCENES[main]) return zero(wert);
@@ -25,7 +25,7 @@ function sceneValue(main, wert) {
   return { ...wert, scene: zero(wert.scene) };
 }
 // Was der Wert heißt, soweit es der Datentyp sagt: „0=Up; 1=Down“
-function meaning(info, value) {
+export function meaning(info, value) {
   if (info.main === 18) return `Szene ${(value.bytes[0] & 63) + 1} ${value.bytes[0] & 0x80 ? 'speichern' : 'abrufen'}`;
   if (info.main === 17 || info.main === 26) return `Szene ${(value.bytes[0] & 63) + 1}`;
   if (!info.values) return null;
@@ -33,7 +33,7 @@ function meaning(info, value) {
   return info.values.split('; ').find((v) => v.startsWith(`${value.bytes[0]}=`))?.slice(2) ?? info.values;
 }
 
-export function createSendActions({ store, lane, groupSendTargets, telegramLog, approvals, base }) {
+export function createSendActions({ store, lane, groupSendTargets, guardGroups = () => new Set(), telegramLog, approvals, base }) {
   let active = null;
 
   function planned(prj, wish, wert) {
@@ -43,6 +43,7 @@ export function createSendActions({ store, lane, groupSendTargets, telegramLog, 
     walkGa(p.groupAddresses, (node, level, main, middle) => { if (level === 'ga') { const { text } = gaOf(p.groupAddresses, node.id); if (node.id === wish || text === wish) hits.push({ node, text, number: main ? gaNumber(main, middle, node) : node.address }); } });
     const { node, text, number } = only('Die Gruppenadresse gibt es im Projekt nicht.', 'Diese Angabe passt auf mehrere, bitte die Kennung nehmen.')(hits);
     if (!Number.isInteger(number) || number < 1 || number > 0xffff) throw refuse('An diese Gruppenadresse lässt sich nichts senden.', 'nichtSendbar');
+    if (guardGroups().has(number)) throw refuse('Diese Gruppenadresse gehört zum Schutz der Anlage (Sicherheitsmodus). Schalten kann ihn nur der Nutzer im Fenster der App.', 'nurImFenster');
     const info = node.dpt ? dptInfo(node.dpt) : null;
     // Nur ein Haupttyp (wie 5) sagt nicht, ob 50 für 50 % oder für das Byte 50 steht
     if (!info || info.sub === null || !dptCodable(node.dpt)) throw refuse('Die Gruppenadresse hat im Projekt keinen genauen Datentyp (wie 1.001), oder die App kann ihn nicht kodieren.', 'keinDatentyp');

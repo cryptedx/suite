@@ -1,5 +1,6 @@
 import { el, NO_AUTOFILL } from './dom.js';
 import { t } from './i18n.js';
+import { createKeyringField } from './secret-field.js';
 import { createDialogFrame } from './dialog-frame.js';
 
 export const keyringPasswordOk = (pw) => typeof pw === 'string' && pw.length >= 1;
@@ -7,18 +8,7 @@ export const keyringPasswordOk = (pw) => typeof pw === 'string' && pw.length >= 
 export function keyringPasswordField(fieldId, name, value = '') {
   const inp = el('input', 'keyring-input', { id: fieldId, type: 'password', 'data-field': name, spellcheck: 'false', ...NO_AUTOFILL });
   inp.value = value;
-  const eyeBtn = el('button', 'keyring-eye', { type: 'button', tabindex: '-1', title: t('Passwort anzeigen'), 'aria-label': t('Passwort anzeigen'), 'aria-pressed': 'false' }, el('span', 'mdi mdi-eye-outline'));
-  eyeBtn.addEventListener('click', () => {
-    const show = inp.type === 'password';
-    inp.type = show ? 'text' : 'password';
-    eyeBtn.setAttribute('aria-pressed', String(show));
-    const label = show ? t('Passwort verbergen') : t('Passwort anzeigen');
-    eyeBtn.title = label;
-    eyeBtn.setAttribute('aria-label', label);
-    eyeBtn.firstChild.className = `mdi ${show ? 'mdi-eye-off-outline' : 'mdi-eye-outline'}`;
-    inp.focus();
-  });
-  return { inp, box: el('div', 'keyring-field', {}, el('span', 'keyring-field-icon mdi mdi-lock-outline', { 'aria-hidden': 'true' }), inp, eyeBtn) };
+  return { inp, box: createKeyringField(inp, t('Passwort')) };
 }
 
 const ids = { n: 0 };

@@ -12,6 +12,7 @@ import { comBadge } from './ko-table.js';
 import { developerModeOn, fallBackFromMemory } from '../platform/developer-mode.js';
 import { highlightOn } from './highlight-layer.js';
 import { helpOn } from './panel-switches.js';
+import { offeredSwitches, switchesChanged, switchStatesOf } from './hidden-switches-dialog.js';
 import { modelStatusNote, idleNote, markAssignNote, syncAssignStatus } from './model-notes.js';
 import { ensureUiSelect } from './ui-select.js';
 import { hasDeviceSearch, deviceSearchText, deviceSearchSpecFor } from './device-search-state.js';
@@ -126,6 +127,13 @@ export function createDeviceView(ctx) {
     const reset = btn('reset');
     const noReset = onComs || !!st.readonly || !!st.busy;
     if (reset && reset.hidden !== noReset) reset.hidden = noReset;
+    const hidden = btn('hidden');
+    if (hidden) {
+      const states = noReset ? [] : switchStatesOf(ctx, st, help);
+      const none = !states.length || !offeredSwitches(states).length;
+      if (hidden.hidden !== none) hidden.hidden = none;
+      hidden.classList.toggle('is-pressed', !none && states.some(switchesChanged));
+    }
     const recalc = btn('recalc');
     const noRecalc = noReset || !developerModeOn(ctx) || !st.model.calcs?.some((c) => c.rl || c.lr);
     if (recalc && recalc.hidden !== noRecalc) recalc.hidden = noRecalc;

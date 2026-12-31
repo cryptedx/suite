@@ -39,6 +39,9 @@ export const programFailure = (e) => { const code = e?.code ?? 'connect'; return
 const plain = (_, v) => (ArrayBuffer.isView(v) ? { hex: Buffer.from(v.buffer, v.byteOffset, v.byteLength).toString('hex') } : v instanceof Map ? [...v] : v instanceof Set ? [...v] : typeof v === 'bigint' ? `${v}n` : v);
 const fingerprint = (d, item, groupAddresses) => crypto.createHash('sha256').update(JSON.stringify([d.id, d.address, d.serialNumber ?? null, d.appId, d.loaded ?? null, item.plan, groupAddresses, ['keys', 'tables', 'proxyKeys'].map((k) => item.secure?.[k]?.() ?? null), item.secureOps?.keys?.() ?? null], plain)).digest('hex');
 
+const openFlags = (d) => Object.keys(FLAGS).filter((k) => k !== 'config' && d.loaded?.[k] !== true).map((k) => FLAGS[k]);
+const partsOf = (art, item) => PARTS[art === 'ganz' ? 'all' : item.plan.sub];
+
 export function createProgramActions({ store, device, program, plan, written, closeSessions, changed, approvals, base }) {
   let active = null;
 
@@ -96,7 +99,8 @@ export function createProgramActions({ store, device, program, plan, written, cl
     return view.state === 'cancelled' || (item.state === 'cancelled' && !view.error) ? 'cancelled' : 'error';
   }
   const outcome = (order, state, error = null) => { order.state = state; order.error = error && { code: error.code, text: error.text ?? programFailure(error).text }; };
-  async function run(order, approval, check) {
+  // `owner` hält den Platz am Bus: der Auftrag selbst oder der über mehrere Geräte (program-many.js)
+  async function run(order, approval, check, owner) {
     const { prj } = order;
     const { adresse, art, verbindung, stand } = approval;
     const stale = (p) => p.stand !== stand || p.connection.verbindung !== verbindung;
@@ -105,7 +109,7 @@ export function createProgramActions({ store, device, program, plan, written, cl
     const first = await planned(prj, adresse, art, check);
     if (order.cancelled) return outcome(order, 'cancelled');
     if (stale(first)) return outcome(order, 'error', STALE);
-    base.notBusy(order);
+    base.notBusy(owner);
     const { d } = first;
     order.info = device.startInfo(d.address, { project: prj, key: verbindung, progModeSearch: false });
     await order.info.settled;
@@ -122,14 +126,14 @@ export function createProgramActions({ store, device, program, plan, written, cl
     const now = await planned(prj, adresse, art, check);
     if (order.cancelled) return outcome(order, 'cancelled');
     if (stale(now)) return outcome(order, 'error', STALE);
-    base.notBusy(order);
+    base.notBusy(owner);
     // Ab hier ohne Warten bis zum Start, damit die Prüfungen noch gelten
     order.again = () => base.standNow(prj, d.id, adresse);
     Object.assign(order, order.again());
     order.phase = art === 'neustart' ? 'Neu starten' : 'Schreiben';
     order.job = program.start({ kind: KINDS[art], project: prj, items: [now.item], key: verbindung, exact: true, onDevice: written(prj),
       // Nach dem Verbinden, direkt vor dem Ladeablauf. Danach hält ein Rechteentzug nichts mehr auf.
-      beforeRun: () => { try { check(); order.loading = true; } catch { throw Object.assign(new Error('Abgebrochen'), { name: 'AbortError' }); } } });
+      beforeRun: () => { try { check(); if (order.cancelled) throw new Error('Abgebrochen'); order.loading = true; } catch { throw Object.assign(new Error('Abgebrochen'), { name: 'AbortError' }); } } });
     try { await order.job.settled; } catch { }
     const view = program.view(order.job);
     const it = view.items[0];
@@ -145,9 +149,13 @@ export function createProgramActions({ store, device, program, plan, written, cl
       return outcome(order, endState(view, it), it.error ?? view.error ?? null);
     }
     order.result = { geschrieben: told(r?.wrote), entladen: it.state === 'done' ? art === 'entladen' : told(r?.unloaded), ...serial, ...(it.upToDate && { schonAktuell: true, hinweis: 'Nichts geschrieben: Laut Projekt, und soweit am Gerät prüfbar, ist alles aktuell.' }), ...(r?.restarted && { neustart: true }), ...(it.projectError && { hinweis: `${it.state === 'done' ? `Das Gerät ist ${art === 'entladen' ? 'entladen' : 'geladen'}, aber der` : 'Der'} neue Stand des Geräts ließ sich nicht im Projekt vermerken.` }) };
+    order.projectError = !!it.projectError;
     changed(prj);
     outcome(order, endState(view, it), it.error ?? view.error ?? null);
   }
+
+  const execute = (order, approval, check, owner = order) => run(order, approval, check, owner)
+    .catch((e) => outcome(order, 'error', e?.extra?.code ? { code: e.extra.code, text: e.message } : { code: e?.code ?? 'connect' }));
 
   const resultView = (order) => {
     if (order.kind === 'neustart') return order.result ?? { neustart: false };
@@ -155,15 +163,8 @@ export function createProgramActions({ store, device, program, plan, written, cl
     return { ...r, ...(r.entladen !== false && order.state !== 'done' && { achtung: r.entladen ? 'Das Gerät ist entladen und arbeitet nicht, bis es ganz programmiert ist.' : 'Ob das Gerät entladen ist, ist unbekannt. Zuerst auslesen.' }) };
   };
 
-  function start({ prj, adresse, freigabe }, aktion, need, check, onOrder) {
-    const find = (verbindung) => approvals.find(freigabe, { prj, aktion, ziel: adresse, verbindung });
-    find();
-    const connection = base.fixedConnection(prj);
-    const approval = find(connection.verbindung);
-    base.notBusy();
-    approvals.used(freigabe);
-    const { art } = approval;
-    const order = { prj, kind: art, writes: true, need, art: aktion === 'programmieren' ? `programmieren (${art})` : art, device: deviceView(base.deviceAt(prj, adresse)), connection, state: 'running', phase: null, info: null, job: null, loading: false, cancelled: false, result: null, error: null, parts: approval.parts, stand: null, loadedAt: null };
+  function newOrder({ prj, adresse, art, aktion, need, connection, parts }) {
+    const order = { prj, kind: art, writes: true, need, art: aktion === 'programmieren' ? `programmieren (${art})` : art, device: deviceView(base.deviceAt(prj, adresse)), connection, state: 'running', phase: null, info: null, job: null, loading: false, cancelled: false, projectError: false, result: null, error: null, parts, stand: null, loadedAt: null };
     order.cancel = () => { order.cancelled = true; if (order.job) program.cancel(order.job.id); else if (order.info) device.cancel(order.info.id); };
     order.view = () => {
       if (order.state === 'running') { const s = order.job && program.view(order.job).items[0].step; return { schritt: order.phase, ...(s && { fortschritt: { schritt: s.index + 1, von: s.count } }) }; }
@@ -175,10 +176,19 @@ export function createProgramActions({ store, device, program, plan, written, cl
       const { step, bytes } = it?.step ? it : {};
       return { phase: order.phase === 'Schreiben' && art === 'entladen' ? 'unload' : PHASE[order.phase] ?? null, ...(step && { step: step.index + 1, steps: step.count }), ...(step && bytes?.known && bytes.total > 0 && { done: bytes.done, total: bytes.total }) };
     };
+    return order;
+  }
+
+  function start({ prj, adresse, freigabe }, aktion, need, check, onOrder) {
+    const find = (verbindung) => approvals.find(freigabe, { prj, aktion, ziel: adresse, verbindung });
+    find();
+    const connection = base.fixedConnection(prj);
+    const approval = find(connection.verbindung);
+    base.notBusy();
+    approvals.used(freigabe);
+    const order = newOrder({ prj, adresse, art: approval.art, aktion, need, connection, parts: approval.parts });
     active = order;
-    order.settled = run(order, { ...approval, adresse }, check)
-      .catch((e) => outcome(order, 'error', e?.extra?.code ? { code: e.extra.code, text: e.message } : { code: e?.code ?? 'connect' }))
-      .finally(() => { active = null; });
+    order.settled = execute(order, { ...approval, adresse }, check).finally(() => { active = null; });
     return base.add(order, check, onOrder);
   }
 
@@ -187,20 +197,21 @@ export function createProgramActions({ store, device, program, plan, written, cl
     const { prj, adresse, freigabe } = args;
     if (freigabe !== undefined) return start(args, art, need, check, onOrder);
     const { d, connection, stand } = await planned(prj, adresse, art, check);
-    return { geraet: deviceView(d), verbindung: connection, applikation: applicationText(expectedApp(d.appId)), wirkung: EFFECT[art], hinweis: 'Noch ist nichts gesendet. Dem Nutzer Gerät, Adresse, Aktion und Wirkung nennen und sein Ja abwarten, dann noch einmal mit „freigabe“ aufrufen.',
+    return { ...base.guardNote(prj), geraet: deviceView(d), verbindung: connection, applikation: applicationText(expectedApp(d.appId)), wirkung: EFFECT[art], hinweis: 'Noch ist nichts gesendet. Dem Nutzer Gerät, Adresse, Aktion und Wirkung nennen und sein Ja abwarten, dann noch einmal mit „freigabe“ aufrufen.',
       ...approvals.give({ prj, aktion: art, ziel: adresse, art, verbindung: connection.verbindung, stand }) };
   };
 
   return {
     active: () => active,
+    one: { planned, newOrder, execute, openFlags, partsOf, failure: programFailure },
     actions: {
       async programmierenVorbereiten({ prj, adresse, art }, check) {
         if (!Object.hasOwn(PROGRAMMING, art ?? '')) throw bad('„art“ muss „teilweise“ oder „ganz“ sein.');
         const { d, item, connection, stand } = await planned(prj, adresse, art, check);
-        const view = { geraet: deviceView(d), art, verbindung: connection, applikation: applicationText(expectedApp(d.appId)), offenLautProjekt: Object.keys(FLAGS).filter((k) => k !== 'config' && d.loaded?.[k] !== true).map((k) => FLAGS[k]) };
+        const view = { geraet: deviceView(d), art, verbindung: connection, applikation: applicationText(expectedApp(d.appId)), offenLautProjekt: openFlags(d) };
         if (item.plan.upToDate) return { ...view, schonAktuell: true, hinweis: 'Laut Projekt ist nichts zu programmieren.' };
-        return { ...view, schreibt: PARTS[art === 'ganz' ? 'all' : item.plan.sub], hinweis: 'Noch ist nichts geschrieben. Dem Nutzer Gerät, Adresse, Art und Verbindung nennen und sein Ja abwarten, dann „programmieren_starten“.',
-          ...approvals.give({ prj, aktion: 'programmieren', ziel: adresse, art, verbindung: connection.verbindung, stand, parts: PARTS[art === 'ganz' ? 'all' : item.plan.sub] }) };
+        return { ...view, ...base.guardNote(prj), schreibt: partsOf(art, item), hinweis: 'Noch ist nichts geschrieben. Dem Nutzer Gerät, Adresse, Art und Verbindung nennen und sein Ja abwarten, dann „programmieren_starten“.',
+          ...approvals.give({ prj, aktion: 'programmieren', ziel: adresse, art, verbindung: connection.verbindung, stand, parts: partsOf(art, item) }) };
       },
       programmierenStarten: (args, check, onOrder) => start(args, 'programmieren', BUS_NEEDS.programmierenStarten, check, onOrder),
       geraetEntladen: twoSteps('entladen', BUS_NEEDS.geraetEntladen),

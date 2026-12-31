@@ -15,20 +15,21 @@ export function unlockKeyringFor(keyring, password) {
   }
 }
 
-export function createSecureAccessSessionApi({ ram, keyring = null } = {}) {
+export function createSecureAccessSessionApi({ ram, keyring = null, authCodeOf = null } = {}) {
   if (!ram) throw new Error('createSecureAccessSessionApi: ram fehlt');
   const checkRememberable = (b) => {
     if (!secretOk(b.password)) throw new ConnectionError(400, 'Das Passwort ist ungültig (1 bis 23 druckbare ASCII-Zeichen).', { code: 'invalid', field: 'password' });
     if (typeof b.authCode === 'string' && b.authCode !== '' && !secretOk(b.authCode)) throw new ConnectionError(400, 'Der Authentifizierungscode ist ungültig (1 bis 23 druckbare ASCII-Zeichen).', { code: 'invalid', field: 'authCode' });
   };
   return {
-    pending() {
+    async pending() {
       const p = ram.pending();
       if (!p) return null;
       ram.seen?.();
       let k = null;
       try { const st = p.canRemember || p.serial ? keyring?.state() : null; if (st) k = { exists: st.exists, protected: st.protected, locked: st.locked, damaged: st.damaged }; } catch { }
-      return { ...p, keyring: k };
+      const authCodeKnown = !!(await authCodeOf?.(p));
+      return { ...p, keyring: k, authCodeKnown };
     },
     list: () => ram.list(),
     put(body) {

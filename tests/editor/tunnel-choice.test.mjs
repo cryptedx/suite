@@ -267,7 +267,7 @@ test('Automatische Schnittstelle: Ist ihr fester Tunnel belegt, kommt genau dies
   assert.equal(error.params.fixedTunnel, true);
 });
 
-test('Neue Tunneladresse: Der laufende Tunnel behält die alte, erst nach dem Neuöffnen gilt die neue', async (t) => {
+for (const mitMonitor of [false, true]) test(`Neue Tunneladresse: Der laufende Tunnel behält die alte, erst nach dem Neuöffnen gilt die neue${mitMonitor ? ', auch bei laufendem Gruppenmonitor' : ''}`, async (t) => {
   const sim = await startSim({ host: '127.0.0.1', port: 0, tunnels: 1 });
   t.after(() => sim.stop());
   const key = `tunnel:127.0.0.1:${sim.port}`;
@@ -275,6 +275,7 @@ test('Neue Tunneladresse: Der laufende Tunnel behält die alte, erst nach dem Ne
   const monitor = { state: () => ({ active: key, result: { devices: [geraet], interfaces: [] }, monitors: {}, projects: {} }), needUsb() {} };
   const hub = createBusHub({ timing: { settleMs: 0, disconnectMs: 300 } });
   const bus = createBus({ monitor, hub });
+  if (mitMonitor) await bus.start();
   const lease = await bus.acquire({ key });
   t.after(async () => { lease.release(); bus.close?.(); await hub.settled(); });
   const alt = bus.link();
@@ -283,7 +284,7 @@ test('Neue Tunneladresse: Der laufende Tunnel behält die alte, erst nach dem Ne
   sim.tunnelIas.splice(0, 1, neueAdresse);
   assert.equal(bus.link().ia, alteAdresse);
   const verloren = new Promise((ok) => { alt.listen(() => {}, ok); });
-  alt.dropTunnel();
+  bus.renew();
   assert.equal((await verloren).code, 'closed');
   // Wie beim Laden (whileLost in program.js): anstoßen und erneut fragen, bis der neue Tunnel steht
   let neu = null;
@@ -294,4 +295,6 @@ test('Neue Tunneladresse: Der laufende Tunnel behält die alte, erst nach dem Ne
   }
   assert.equal(neu?.link.ia, neueAdresse);
   assert.equal(sim.channels().length, 1);
+  assert.equal(bus.status().running, mitMonitor);
+  assert.equal(bus.status().reconnect ?? null, null);
 });

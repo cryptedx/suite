@@ -1,7 +1,7 @@
 // Abgleich des Katalogs mit den Online-Quellen: Welche Geräte des Projekts gehören zu welcher Katalogzeile, was fehlt, was gibt es neuer?
 // Reine Logik ohne Netz und ohne Fenster. Oberfläche dazu: ../ui/catalog-updates.js
 import { parseAppProgramId } from './etsapp-match.js';
-import { deviceAddressText, deviceName } from './device-label.js';
+import { deviceAddressText, deviceLabel, deviceName } from './device-label.js';
 import { displayManufacturerOf } from './meta.js';
 import { etsVersion } from './format.js';
 import { compareVersion, isReleaseLabel, parseVersion } from './openknx-catalog-model.js';
@@ -25,7 +25,7 @@ export function catalogDevices(devices, entries, labelOf = (a) => a.name) {
     const item = entry?.items?.find((x) => x.appId === d.appId && (!d.product?.orderNumber || x.product?.orderNumber === d.product.orderNumber));
     const maker = d.product?.manufacturerId ?? entry?.manufacturerId ?? d.appId.slice(0, 6);
     return {
-      appId: d.appId, address: deviceAddressText(d), order: d.product?.orderNumber ?? item?.product?.orderNumber ?? '', maker,
+      id: d.id, label: deviceLabel(d), appId: d.appId, address: deviceAddressText(d), order: d.product?.orderNumber ?? item?.product?.orderNumber ?? '', maker,
       manufacturer: displayManufacturerOf({ manufacturerId: maker, manufacturer: d.product?.manufacturer ?? entry?.manufacturer }, app) ?? maker,
       name: d.product?.text || item?.name || deviceName(d), medium: (item?.medium ?? []).join(','), appName: app ? labelOf(app) : '', secure: !!app?.secure,
     };
@@ -34,7 +34,7 @@ export function catalogDevices(devices, entries, labelOf = (a) => a.name) {
 
 const NATURAL = new Intl.Collator('de', { numeric: true });
 
-// `rows`: { key, appId, order }, `devices`: { appId, address, order, maker, … }.
+// `rows`: { key, appId, order }, `devices`: { id, appId, address, order, maker, … }.
 // Ein Gerät gehört zur Katalogzeile mit genau seiner Version, sonst zur neuesten darüber. Hat der Katalog nur Älteres oder nichts, fehlt das Produkt.
 export function assignDevices(rows, devices) {
   const byBase = new Map();
@@ -45,11 +45,13 @@ export function assignDevices(rows, devices) {
     byBase.get(app.base).push({ key: r.key, v: app.v, order: orderKey(r.order) });
   }
   const addresses = new Map();
+  const devicesByRow = new Map();
   const missing = new Map();
   for (const d of devices) {
     const app = appOf(d.appId);
     if (!app) continue;
     const order = orderKey(d.order);
+    const device = { id: d.id, address: d.address, v: app.v, ...(d.label && { label: d.label }) };
     const fit = (byBase.get(app.base) ?? []).filter((r) => r.v >= app.v);
     if (fit.length) {
       const v = fit.some((r) => r.v === app.v) ? app.v : Math.max(...fit.map((r) => r.v));
@@ -57,14 +59,24 @@ export function assignDevices(rows, devices) {
       const hit = (order && same.find((r) => r.order === order)) || same[0];
       if (!addresses.has(hit.key)) addresses.set(hit.key, []);
       addresses.get(hit.key).push(d.address);
+      if (!devicesByRow.has(hit.key)) devicesByRow.set(hit.key, []);
+      devicesByRow.get(hit.key).push(device);
       continue;
     }
     const key = `missing:${app.base}_${app.v}|${order}`;
-    if (!missing.has(key)) missing.set(key, { ...d, ...app, key, addresses: [] });
+    if (!missing.has(key)) missing.set(key, { ...d, ...app, key, addresses: [], devices: [] });
     missing.get(key).addresses.push(d.address);
+    missing.get(key).devices.push(device);
   }
   for (const list of [...addresses.values(), ...[...missing.values()].map((m) => m.addresses)]) list.sort(NATURAL.compare);
-  return { addresses, missing: [...missing.values()] };
+  for (const list of [...devicesByRow.values(), ...[...missing.values()].map((m) => m.devices)]) list.sort((a, b) => NATURAL.compare(a.address, b.address));
+  return { addresses, devicesByRow, missing: [...missing.values()] };
+}
+
+// Geräte einer Katalogzeile, deren Version älter ist als die höchste im Katalog (`top`). `list`: { address, v } aus assignDevices.
+export function devicesBehind(list, top) {
+  const old = (list ?? []).filter((d) => d.v < top).sort((a, b) => NATURAL.compare(a.address, b.address));
+  return old.length ? { devices: old, versions: [...new Set(old.map((d) => d.v))].sort((a, b) => a - b), top } : null;
 }
 
 // Neueste passende Ausgabe im OpenKNX-Katalog. Die App-ID dort ist die Nummer der Applikation, Haupt- und Nebenzahl ergeben deren Version.

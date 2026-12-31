@@ -271,6 +271,7 @@ export async function startHttp(control, { port = 0, password = '', throttle = t
   async function handle(req, res) {
     const refused = access.check(req);
     if (refused?.auth) return json(res, 200, refused.auth);
+    if (refused?.status === 400) return json(res, 400, { error: { code: refused.code, text: refused.text, params: null, msg: format(refused.text, null) } });
     const url = new URL(req.url, `http://${HOST}`);
     const isApi = url.pathname === '/api' || url.pathname.startsWith('/api/');
     if (refused?.status === 403) {

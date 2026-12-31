@@ -95,12 +95,12 @@ export function textFit(text, maxBytes, charset, { stored = true, zeroTerminate 
   return { bytes, max, overflow: max !== null && bytes > max, invalid };
 }
 
-export function textWarning(text, maxBytes, charset, { t = format, label = charsetLabel(charset), stored = true, zeroTerminate = false } = {}) {
+export function textWarning(text, maxBytes, charset, { t = format, label = charsetLabel(charset), stored = true, zeroTerminate = false, secret = false } = {}) {
   const fit = textFit(text, maxBytes, charset, { stored, zeroTerminate });
   const out = [];
   if (fit.overflow && !stored) out.push(t('passt nicht ins Parameterfeld: {used} von {max} Zeichen', { used: fit.bytes, max: fit.max }));
   else if (fit.overflow) out.push(t('passt nicht ins Parameterfeld: {used} von {max} Byte, {charset}', { used: fit.bytes, max: fit.max, charset: label }));
-  if (fit.invalid !== null) out.push(t('Zeichen „{char}“ ist im Zeichensatz {charset} nicht darstellbar (im Speicher „?“)', { char: fit.invalid, charset: label }));
+  if (fit.invalid !== null) out.push(secret ? t('Ein Zeichen ist im Zeichensatz {charset} nicht darstellbar (im Speicher „?“)', { charset: label }) : t('Zeichen „{char}“ ist im Zeichensatz {charset} nicht darstellbar (im Speicher „?“)', { char: fit.invalid, charset: label }));
   return out.length ? out.join('\n') : null;
 }
 

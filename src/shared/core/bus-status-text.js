@@ -136,6 +136,7 @@ const AUTO_REASON = {
   secureSession: N_('gesicherte Sitzung fehlgeschlagen'),
   secureNoAccess: N_('gesichert, keine Zugangsdaten'),
   secureNeedsTcp: N_('gesichert, nur über TCP'),
+  secureExpected: N_('nimmt keine gesicherte Verbindung an'),
   busmonitorBusy: N_('Busmonitor braucht die Schnittstelle allein'),
   busmonitorUnsupported: N_('kein Busmonitor möglich'),
   busmonitorRouter: N_('Router ohne Busmonitor'),

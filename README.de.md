@@ -4,6 +4,8 @@
 
 Die OpenKNX Suite ist eine Sammlung von Programmen für KNX und OpenKNX-Geräte. Du kannst sie als Programm für deinen Rechner oder als Docker-Image nutzen.
 
+**Nur für den lokalen Betrieb:** Die OpenKNX Suite ist ein lokales Projekt. Sie darf niemals aus dem Internet erreichbar sein. So meldest du Sicherheitsprobleme vertraulich: [SECURITY.md](SECURITY.md).
+
 ## Was ist drin?
 
 - **OpenKNX Editor** ist eine Alternative zur offiziellen ETS. Hier kannst du KNX-Projekte (`.knxproj`) mit der gewohnten Parameteransicht bearbeiten, Geräte über KNXnet/IP programmieren und den Bus mit der Diagnose prüfen. Der Editor orientiert sich eng an der ETS und speichert deine Projekte kompatibel, sodass du jederzeit zur ETS zurückkehren kannst.
@@ -18,7 +20,7 @@ Für Intel-Macs gibt es kein Programm.
 
 Du hast zwei Möglichkeiten:
 
-- **Installer** (`OpenKNX-Suite-<Version>-windows-x64-setup.exe`): installiert die Suite nur für deinen Benutzer, ohne Administratorrechte (nach `%LOCALAPPDATA%\Programs`), mit Verknüpfungen im Startmenü und auf dem Desktop. Du deinstallierst sie über **Einstellungen › Apps › Installierte Apps** („Apps & Features“). Deine Daten (`%LOCALAPPDATA%\OpenKNX\Suite`) bleiben bei der Deinstallation erhalten.
+- **Installer** (`OpenKNX-Suite-<version>-windows-x64-setup.exe`): installiert die Suite nur für deinen Benutzer, ohne Administratorrechte (nach `%LOCALAPPDATA%\Programs`), mit Verknüpfungen im Startmenü und auf dem Desktop. Du deinstallierst sie über **Einstellungen › Apps › Installierte Apps** („Apps & Features“). Deine Daten (`%LOCALAPPDATA%\OpenKNX\Suite`) bleiben bei der Deinstallation erhalten.
 - **Portabel** (Download „Windows portable“): Entpacke das ZIP-Archiv, darin liegt eine einzelne `OpenKNX Suite.exe`. Du musst nichts installieren.
 
 Beides ist **nicht signiert**. Windows zeigt deshalb beim ersten Start eine Sicherheitswarnung von Microsoft Defender SmartScreen („Der Computer wurde durch Windows geschützt“). So gibst du die Datei frei:
@@ -45,11 +47,19 @@ Der Befehl entfernt die Quarantäne-Markierung, die macOS beim Download an die D
 
 ## Linux
 
-Das Programm ist ein AppImage (in der Zip liegt `OpenKNX Suite.AppImage`).
+Für Linux (x64) gibt es zwei Pakete: `.deb` (Debian, Ubuntu) und `.rpm` (Fedora). Lade das passende herunter und installiere es im Ordner des Downloads:
 
-1. Entpacke die Zip und mach das AppImage bei Bedarf ausführbar: `chmod +x "OpenKNX Suite.AppImage"`.
-2. Ein AppImage braucht kein `libfuse2` mehr, nur FUSE (bei aktuellen Distributionen vorhanden, `fusermount3`). Ohne FUSE startest du es mit `--appimage-extract-and-run`.
-3. Für USB-Geräte musst du Mitglied der Gruppe `dialout` sein (bei Arch, Fedora und openSUSE kann sie `uucp` heißen). Melde dich danach neu an.
+```sh
+sudo apt install ./OpenKNX-Suite-<version>-linux-x86_64.deb     # Debian, Ubuntu
+sudo dnf install ./OpenKNX-Suite-<version>-linux-x86_64.rpm     # Fedora
+```
+
+Danach findest du im Anwendungsmenü „OpenKNX Suite“ und je einen Eintrag für Editor, Gerätemanager und Virtual.
+
+- **Neue Version:** Das Programm weist dich darauf hin. „Herunterladen und installieren“ lädt das neue Paket, „Jetzt neu starten“ installiert es; dein System fragt dabei nach dem Administratorpasswort. Geht das auf deinem System nicht, lade das Paket selbst herunter und installiere es mit demselben Befehl. Deine Daten bleiben erhalten.
+- **Entfernen:** `sudo apt remove openknx-suite` bzw. `sudo dnf remove openknx-suite`. Deine Daten bleiben erhalten.
+- **USB-Geräte:** Das Paket gibt dem angemeldeten Benutzer die KNX-USB-Schnittstellen und die seriellen Anschlüsse der OpenKNX-Geräte frei. Steck ein Gerät nach der Installation neu ein. Wird es trotzdem nicht geöffnet, tritt der Gruppe `dialout` bei (bei manchen Distributionen `uucp`) und melde dich neu an.
+- **Früher das AppImage benutzt?** Ein AppImage gibt es nicht mehr, und ein vorhandenes meldet keine neuen Versionen mehr. Das Paket ändert es nicht. Willst du es loswerden, lösche die Datei und, falls vorhanden, `~/.local/share/applications/openknx-suite.desktop`. Deine Daten übernimmt das Paket.
 
 ## Docker
 
@@ -143,7 +153,7 @@ Alle Einstellungen laufen über Umgebungsvariablen. Statt `1` gehen auch `true` 
 | `OPENKNX_PASSWORD` | Passwort für alle Programme | zufällig bei jedem Start, das Log nennt es |
 | `OPENKNX_INSECURE` | `1`: ohne Passwort starten, alle Programme offen (nur als bewusste Ausnahme) | aus |
 | `OPENKNX_HOST` | optional: IP-Adresse der Netzwerkschnittstelle, an die der Port gebunden wird, z. B. `192.168.1.10` | `0.0.0.0` (alle Schnittstellen) |
-| `OPENKNX_ALLOWED_HOSTS` | schaltet den DNS-Rebinding-Schutz ein und nennt die erlaubten Hostnamen, durch Komma getrennt (IP-Adressen und `localhost` gehen immer); ohne Angabe geht jeder Name | – |
+| `OPENKNX_ALLOWED_HOSTS` | schaltet den DNS-Rebinding-Schutz ein und nennt die erlaubten Hostnamen, durch Komma getrennt (IP-Adressen und `localhost` gehen immer); ohne Angabe geht mit Passwort jeder Name, ohne Passwort nur IP-Adressen und `localhost` | – |
 | `OPENKNX_ALLOWED_PEERS` | Netze in CIDR-Schreibweise, die sich verbinden dürfen, durch Komma getrennt, z. B. `192.168.1.0/24,fd00::/8`; alle anderen bekommen 403 | `0.0.0.0/0,::/0` (jeder) |
 | `OPENKNX_ALLOWED_PROXIES` | Adressen oder Netze der Reverse-Proxys vor dem Container, durch Komma getrennt, z. B. `127.0.0.1`; nur von ihnen zählen `X-Forwarded-For` und `X-Forwarded-Proto` | – (kein Proxy) |
 | `OPENKNX_VIRTUAL_ROUTING` | `1` oder `0`: OpenKNX Virtual verbindet sich mit dem echten KNX-Bus (KNXnet/IP-Routing) bzw. nicht; wirkt erst, wenn du Virtual in der Verwaltung einschaltest, und nach jedem Neustart erneut; ändert die gespeicherte Einstellung von Virtual nie; leer: die Einstellung gilt | aus (die Einstellung von Virtual, Standard aus) |

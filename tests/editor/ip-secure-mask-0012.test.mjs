@@ -11,7 +11,6 @@ import { parseMaster } from '../../src/editor/core/load-master.js';
 import { planDeviceProgram } from '../../src/editor/core/program-plan.js';
 import { ipSecureLayout } from '../../src/editor/core/ip-secure-steps.js';
 import { createProgramService } from '../../src/editor/server/knxip/program.js';
-import { buildProgramTargets } from '../../src/editor/server/knxip/program-target.js';
 import { deactivateOnDevice } from '../../src/editor/server/knxip/secure-off.js';
 import { initialValues } from '../../src/shared/core/logic.js';
 import { ipSecureHash, EMPTY_PASSWORD_HASH } from '../../src/shared/core/device-security.js';
@@ -36,16 +35,19 @@ const hash = (kind, text) => Uint8Array.from(Buffer.from(ipSecureHash(kind, text
 // The interface's own tunnel, opened under its factory address. Writing the tunnel addresses moves it at once, without a restart:
 // What the old tunnel sends from then on carries the new address, so the device takes it for a stranger. The old address gets a
 // T_Disconnect or nothing at all, and only a newly opened tunnel answers under the new one.
-// answers: Frames that still reach the old address after the move. Three are the confirmation, the T_ACK and the response to the write.
+// Seen on a real interface: The write is still confirmed and answered under the old address (three frames), the confirmation of the
+// next telegram already carries the new one, and the T_Disconnect comes seconds later. foreign: a tunnel of another interface, it never moves.
 const FACTORY_TUNNEL = 0xfff1;
-function ownTunnel(line, dev, { disconnects = true, moves = true, answers = 0, unasked = false, first = FACTORY_TUNNEL, interfaceIa = null, serial = null, cloud = false, comesBack = true, closesWhenSecured = false, onDrop = () => {} } = {}) {
+const ANSWERS = 3;
+function ownTunnel(line, dev, { disconnects = true, moves = true, foreign = false, unasked = false, first = FACTORY_TUNNEL, interfaceIa = null, cloud = false, comesBack = true, closesWhenSecured = false, onDrop = () => {} } = {}) {
   const opened = [];
   let link = null;
+  let drop = null;
   let closedUntil = 0;
   const open = () => {
-    const ia = (moves && dev.ipObject.additionalAddresses()[0]) || first;
+    const ia = (moves && !foreign && dev.ipObject.additionalAddresses()[0]) || first;
     const tool = line.tool(ia);
-    const moved = () => { const list = dev.ipObject.additionalAddresses(); return list.length > 0 && list[0] !== ia; };
+    const moved = () => { const list = dev.ipObject.additionalAddresses(); return !foreign && list.length > 0 && list[0] !== ia; };
     const lost = new Set();
     const listeners = new Set();
     let mover = null;
@@ -58,17 +60,17 @@ function ownTunnel(line, dev, { disconnects = true, moves = true, answers = 0, u
     opened.push(ia);
     const isSecured = () => dev.ipSecure?.toJSON().families[4] === 1;
     const plain = !isSecured();
-    const drop = () => { link = null; closedUntil = comesBack ? Date.now() + 100 : Infinity; for (const fn of [...lost]) fn(Object.assign(new Error('closed'), { code: 'closed' })); };
+    drop = () => { link = null; closedUntil = comesBack ? Date.now() + 100 : Infinity; for (const fn of [...lost]) fn(Object.assign(new Error('closed'), { code: 'closed' })); };
     link = {
       ia, interfaceIa, maxApdu: 254, send: async (cemi) => {
         if (closesWhenSecured && plain && isSecured()) { if (link) { dev.transport.closeAll({ disconnect: false }); drop(); } throw Object.assign(new Error('closed'), { code: 'closed' }); }
         return sender().send(cemi);
       },
-      ...((serial || cloud) && { endpoint: { key: 'sim', serial, ...(cloud && { cloud: true }) } }),
+      ...(cloud && { endpoint: { key: 'sim', cloud: true } }),
       listen: (fn, onError) => {
         if (onError) lost.add(onError);
         listeners.add(fn);
-        let left = answers;
+        let left = ANSWERS;
         const off = tool.listen((cemi) => {
           if (!moved() || left-- > 0) { fn(cemi); if (unasked && moved() && left === 0) hangUp(); return; }
           if (!disconnects || told) return;
@@ -85,11 +87,10 @@ function ownTunnel(line, dev, { disconnects = true, moves = true, answers = 0, u
         };
         return () => { off(); listeners.delete(fn); lost.delete(onError); };
       },
-      dropTunnel: () => { onDrop(); drop(); },
     };
     return link;
   };
-  return { opened, link: () => {
+  return { opened, renew: () => { onDrop(); drop(); }, link: () => {
     if (Date.now() < closedUntil) throw Object.assign(new Error('closed'), { code: 'closed' });
     return link ?? open();
   } };
@@ -129,9 +130,9 @@ function setup({ secure = true, propertyExt = true, maxApdu = 55, reportsApdu = 
     device: { id: 'd1', address: '1.1.5', name: 'Test', serialNumber: '00FAAF1E0001', links: {}, coms: {}, secureCommissioning: secure, ipEnabled: true, ipConfig: { assign: 'Auto' }, tunnels: slots },
     secureState: secure ? { certificate: true, toolKeyLoaded: loaded !== null, ip: facts } : null,
   });
-  async function program(kind = 'full', { ia = false, mode = 'serial', oldIa = null, deviceSerial = SERIAL_TEXT } = {}) {
+  async function program(kind = 'full', { ia = false, mode = 'serial', oldIa = null } = {}) {
     const target = { key: 'sim', kind: 'tunnel' };
-    const bus = { status: () => ({ target }), targetFor: () => target, link: () => own?.link() ?? line, acquire: async () => ({ release() {} }) };
+    const bus = { status: () => ({ target }), targetFor: () => target, link: () => own?.link() ?? line, renew: () => own?.renew(), acquire: async () => ({ release() {} }) };
     const service = createProgramService({ bus, telegramLog, timing: { session: TIMING, run: { factor: 0.01 }, secureSyncMs: 500, secureSyncGapMs: 10, reconnect: { everyMs: 20 }, ...timing } });
     const p = plan(kind);
     changePlan(p);
@@ -139,7 +140,7 @@ function setup({ secure = true, propertyExt = true, maxApdu = 55, reportsApdu = 
     const item = ia ? { serial: mode === 'serial' ? SERIAL_TEXT : null, oldIa, ipConfig: { steps: p.steps.filter((s) => s.origin?.what === 'ipConfig' && s.op === 'WriteProp'), expect: p.expect, issues: [] } } : { plan: p, ...(secure ? { secure: secureSpec } : {}) };
     x.reports = [];
     const onDevice = ({ result, error, cancelled }) => { x.reports.push({ result, error, cancelled }); };
-    const job = service.start({ kind: ia ? 'ia' : kind, mode: ia ? mode : 'button', onDevice, items: [{ id: 'd1', deviceSerial, address: '1.1.5', ia: IA, mask: p.mask, ...item }] });
+    const job = service.start({ kind: ia ? 'ia' : kind, mode: ia ? mode : 'button', onDevice, items: [{ id: 'd1', address: '1.1.5', ia: IA, mask: p.mask, ...item }] });
     x.cancel = () => service.cancel(job.id);
     while (service.view(job).state === 'running') await new Promise((resolve) => { setTimeout(resolve, 10); });
     return service.view(job).items[0];
@@ -302,7 +303,7 @@ test('mask 0012: a device that refuses tunnel index 0 keeps its table and can be
   assert.deepEqual(x.ip(), before);
 }));
 
-for (const [name, tunnel] of [['disconnects', {}], ['falls silent', { disconnects: false }], ['disconnects only after its answer', { answers: 3 }], ['disconnects unasked', { answers: 3, unasked: true }]]) {
+for (const [name, tunnel] of [['disconnects', {}], ['falls silent', { disconnects: false }], ['disconnects unasked', { unasked: true }]]) {
   test(`mask 0012: the first load is finished although the interface moves its own tunnel and ${name}`, () => withDevice({ tunnel }, async (x) => {
     const item = await x.program();
     assert.equal(item.state, 'done', JSON.stringify(item.error));
@@ -314,43 +315,25 @@ for (const [name, tunnel] of [['disconnects', {}], ['falls silent', { disconnect
   }));
 }
 
-test('mask 0012: an interface that closes the plain tunnel once security is on is restarted through a new one', () => withDevice({ tunnel: { answers: 3, closesWhenSecured: true } }, async (x) => {
+test('mask 0012: an interface that closes the plain tunnel once security is on is restarted through a new one', () => withDevice({ tunnel: { closesWhenSecured: true } }, async (x) => {
   const item = await x.program();
   assert.equal(item.state, 'done', JSON.stringify(item.error));
   assert.deepEqual(x.opened, [FACTORY_TUNNEL, 0x11c9, 0x11c9]);
   assert.equal(x.dev.restarts, 2); // as many as when the interface keeps the plain tunnel
 }));
 
-test('mask 0012: the telegram log names the step at which the connection ended, although the load goes on', () => {
-  const notes = [];
-  const action = { device() {}, note: (event, fields) => notes.push([event, fields]), result() {} };
+test('mask 0012: the telegram log names the old and the new tunnel address', () => {
+  const lines = [];
+  const action = { device: (event, fields) => lines.push([event, fields]), note() {}, result() {} };
   return withDevice({ tunnel: {}, telegramLog: { run: (_, fn) => fn(action) } }, async (x) => {
     assert.equal((await x.program()).state, 'done');
-    const ended = notes.filter(([event]) => event === 'connection-ended').map(([, fields]) => fields);
-    assert.equal(ended.length, 1);
-    assert.equal(ended[0].code, 'connectionClosed');
-    assert.ok(Number.isInteger(ended[0].index), JSON.stringify(ended[0]));
-    assert.equal(typeof ended[0].op, 'string');
+    assert.deepEqual(lines.filter(([event]) => event === 'tunnel-address-changed').map(([, { from, to }]) => [from, to]), [['15.15.241', '1.1.201']]);
   });
 });
 
-test('mask 0012: a new tunnel without one of the written addresses is tried once and the first error stays', () => withDevice({ tunnel: { moves: false } }, async (x) => {
+test('mask 0012: the tunnel of another interface stays open and the load runs through', () => withDevice({ tunnel: { first: 0x11f0, interfaceIa: 0x11aa, foreign: true } }, async (x) => {
   const item = await x.program();
-  assert.equal(item.state, 'error');
-  assert.equal(item.error.code, 'connectionClosed');
-  assert.notEqual(item.apdu.adapted, true);
-  assert.deepEqual(x.opened, [FACTORY_TUNNEL, FACTORY_TUNNEL]);
-}));
-
-test('mask 0012: on a first load the tunnel is opened again even if the known address of the interface is outdated', () => withDevice({ tunnel: { interfaceIa: 0xffff } }, async (x) => {
-  assert.equal((await x.program()).state, 'done');
-  assert.deepEqual(x.opened, [FACTORY_TUNNEL, 0x11c9]);
-}));
-
-test('mask 0012: the tunnel of another interface stays open', () => withDevice({ tunnel: { first: 0x11f0, interfaceIa: 0x11aa } }, async (x) => {
-  const item = await x.program();
-  assert.equal(item.error?.code, 'connectionClosed');
-  assert.notEqual(item.apdu.adapted, true);
+  assert.equal(item.state, 'done', JSON.stringify(item.error));
   assert.deepEqual(x.opened, [0x11f0]);
 }));
 
@@ -366,43 +349,32 @@ test('mask 0012: cancelling while the tunnel is opened again is not shown as an 
 
 // An answer that never came and more addresses than the longest telegram confirmed so far: That alone would be a reason for shorter ones.
 const manyAddresses = (p) => { const s = p.steps.find((x) => x.PropId === 53); s.Count = 40; s.InlineData += 'FFFF'.repeat(36); };
-for (const [name, tunnel] of [['does not get one of the addresses', { moves: false }], ['cannot be opened', { comesBack: false }]]) {
+for (const [name, tunnel, code, opened] of [['does not get one of the addresses', { moves: false }, 'noReply', 2], ['cannot be opened', { comesBack: false }, 'tunnelAddressChanged', 1]]) {
   test(`mask 0012: nothing is loaded again with shorter telegrams if the new tunnel ${name}`, () => withDevice({ maxApdu: 254, maxTunnels: 40, tunnel, changePlan: manyAddresses, timing: { reconnect: { waitMs: 200, everyMs: 20 } } }, async (x) => {
     const item = await x.program();
-    assert.equal(item.error?.code, 'connectionClosed');
+    assert.equal(item.error?.code, code);
     assert.notEqual(item.apdu.adapted, true);
+    assert.equal(x.opened.length, opened);
   }));
 }
-
-test('mask 0012: a replaced device is still recognised by its address although the project knows the old serial number', () => withDevice({ tunnel: { first: 0x11f0, interfaceIa: IA, serial: SERIAL_TEXT } }, async (x) => {
-  assert.equal((await x.program('full', { deviceSerial: '00FAAF1E0099' })).state, 'done');
-  assert.deepEqual(x.opened, [0x11f0, 0x11c9]);
-}));
 
 test('mask 0012: if no new tunnel can be opened, the first error stays and nothing is tried on the dead one', () => withDevice({ tunnel: { comesBack: false }, timing: { reconnect: { waitMs: 200, everyMs: 20 } } }, async (x) => {
   const item = await x.program();
   assert.equal(item.state, 'error');
-  assert.equal(item.error.code, 'connectionClosed');
+  assert.equal(item.error.code, 'tunnelAddressChanged');
   assert.notEqual(item.apdu.adapted, true);
   assert.deepEqual(x.opened, [FACTORY_TUNNEL]);
 }));
 
-for (const [name, tunnel, opened] of [
-  ['the serial number identifies the interface although its known address is an older one', { first: 0x11f0, interfaceIa: 0x11aa, serial: SERIAL_TEXT }, [0x11f0, 0x11c9]],
-  ['another serial number keeps the tunnel open even on a factory address', { serial: '00FAAF1E0099' }, [FACTORY_TUNNEL]],
-  ['a cloud tunnel stays open', { cloud: true }, [FACTORY_TUNNEL]],
-]) {
-  test(`mask 0012: ${name}`, () => withDevice({ tunnel }, async (x) => {
-    const item = await x.program();
-    assert.equal(item.state, opened.length > 1 ? 'done' : 'error', JSON.stringify(item.error));
-    assert.deepEqual(x.opened, opened);
-  }));
-}
+test('mask 0012: a cloud tunnel stays open', () => withDevice({ tunnel: { cloud: true } }, async (x) => {
+  assert.equal((await x.program()).error?.code, 'tunnelAddressChanged');
+  assert.deepEqual(x.opened, [FACTORY_TUNNEL]);
+}));
 
 // Three addresses fit into one telegram: The restart is then the first thing the device ignores, and it is never answered anyway.
 const threeAddresses = (p) => { const s = p.steps.find((x) => x.PropId === 53); s.Count = 3; s.InlineData = s.InlineData.slice(0, 12); };
 for (const [name, options] of [['a load', {}], ['programming the address', { ia: true }]]) for (const [when, changePlan] of [['between two telegrams', () => {}], ['right before the restart', threeAddresses]]) {
-  test(`mask 0012 without security: ${name} really restarts an interface that moves its own tunnel ${when}`, () => withDevice({ secure: false, tunnel: { answers: 3 }, changePlan }, async (x) => {
+  test(`mask 0012 without security: ${name} really restarts an interface that moves its own tunnel ${when}`, () => withDevice({ secure: false, tunnel: {}, changePlan }, async (x) => {
     const item = await x.program('full', options);
     assert.equal(item.state, 'done', JSON.stringify(item.error));
     assert.deepEqual(x.opened, [FACTORY_TUNNEL, 0x11c9]);
@@ -410,23 +382,23 @@ for (const [name, options] of [['a load', {}], ['programming the address', { ia:
   }));
 }
 
-test('mask 0012 without security: an interface that gets another address through its own tunnel is restarted', () => withDevice({ secure: false, startIa: 0x1106, tunnel: { answers: 3, first: 0x11f0, interfaceIa: 0x1106 }, changePlan: threeAddresses }, async (x) => {
-  const item = await x.program('full', { ia: true, mode: 'overwrite', oldIa: 0x1106, deviceSerial: null });
+test('mask 0012 without security: an interface that gets another address through its own tunnel is restarted', () => withDevice({ secure: false, startIa: 0x1106, tunnel: { first: 0x11f0, interfaceIa: 0x1106 }, changePlan: threeAddresses }, async (x) => {
+  const item = await x.program('full', { ia: true, mode: 'overwrite', oldIa: 0x1106 });
   assert.equal(item.state, 'done', JSON.stringify(item.error));
   assert.deepEqual(x.opened, [0x11f0, 0x11c9]);
   assert.equal(x.dev.restarts, 1);
 }));
 
-test('mask 0012 without security: programming the address is not reported as done if the restart cannot reach the device', () => withDevice({ secure: false, tunnel: { answers: 3, comesBack: false }, changePlan: threeAddresses, timing: { reconnect: { waitMs: 200, everyMs: 20 } } }, async (x) => {
+test('mask 0012 without security: programming the address is not reported as done if the restart cannot reach the device', () => withDevice({ secure: false, tunnel: { comesBack: false }, changePlan: threeAddresses, timing: { reconnect: { waitMs: 200, everyMs: 20 } } }, async (x) => {
   const item = await x.program('full', { ia: true });
   assert.equal(item.state, 'error');
   assert.equal(item.error.addressSet, true);
-  assert.equal(item.error.code, 'connectionClosed');
+  assert.equal(item.error.code, 'tunnelAddressChanged');
   assert.equal(x.dev.restarts, 0);
 }));
 
 for (const ia of [false, true]) {
-  test(`mask 0012 without security: the restart is not lost if the tunnels only swap their addresses (${ia ? 'address' : 'load'})`, () => withDevice({ secure: false, tunnel: { answers: 3, first: 0x11ca, interfaceIa: IA }, changePlan: threeAddresses }, async (x) => {
+  test(`mask 0012 without security: the restart is not lost if the tunnels only swap their addresses (${ia ? 'address' : 'load'})`, () => withDevice({ secure: false, tunnel: { first: 0x11ca, interfaceIa: IA }, changePlan: threeAddresses }, async (x) => {
     const item = await x.program('full', { ia });
     assert.equal(item.state, 'done', JSON.stringify(item.error));
     assert.deepEqual(x.opened, [0x11ca, 0x11c9]);
@@ -434,17 +406,11 @@ for (const ia of [false, true]) {
   }));
 }
 
-test('mask 0012 without security: a master reset is not lost either', () => withDevice({ secure: false, tunnel: { answers: 3 }, changePlan: (p) => { threeAddresses(p); Object.assign(p.steps.find((s) => s.op === 'Restart'), { op: 'MasterReset', EraseCode: 1, ChannelNumber: 0 }); } }, async (x) => {
+test('mask 0012 without security: a master reset is not lost either', () => withDevice({ secure: false, tunnel: {}, changePlan: (p) => { threeAddresses(p); Object.assign(p.steps.find((s) => s.op === 'Restart'), { op: 'MasterReset', EraseCode: 1, ChannelNumber: 0 }); } }, async (x) => {
   const item = await x.program();
   assert.equal(item.state, 'done', JSON.stringify(item.error));
   assert.deepEqual(x.opened, [FACTORY_TUNNEL, 0x11c9]);
 }));
-
-test('the serial number from the project reaches every kind of job', async () => {
-  const input = { id: 'd1', name: 'Test', address: '1.1.5', device: {}, serialNumber: SERIAL_TEXT };
-  const [target] = await buildProgramTargets({ kind: 'restart', devices: ['d1'], projects: { programInputs: () => input }, project: 'p' });
-  assert.equal(target.deviceSerial, SERIAL_TEXT);
-});
 
 test('mask 0012 without secure commissioning still uses 15 octets', () => withDevice({ secure: false }, async (x) => {
   const item = await x.program();

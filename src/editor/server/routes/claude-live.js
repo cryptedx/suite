@@ -5,6 +5,7 @@ import { onDropMemory } from '../store/projects/derive.js';
 import { deviceView } from '../claude/device.js';
 import { createLive } from '../claude/live.js';
 import { compareDevicesByAddress } from '../../../shared/core/device-label.js';
+import { fromNetwork } from '../../../shared/server/access/gateway.js';
 
 export function claudeLiveRoute(app, { projects, access, claudeKey, windowIn }) {
   const devicesOf = (prj) => projects.readProjectShared(prj).devices ?? [];
@@ -28,7 +29,7 @@ export function claudeLiveRoute(app, { projects, access, claudeKey, windowIn }) 
   }
   app.get('/api/claude-live', handle(async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    if (!claudeKey) return res.json({ on: false, entries: [], projects: [] });
+    if (!claudeKey || fromNetwork(req.headers)) return res.json({ on: false, entries: [], projects: [] });
     // Nicht lesbar ist nicht „aus“
     const on = await claudeKey.read().then((key) => !!key, () => null);
     if (on === false) return res.json({ on, entries: [], projects: [] });

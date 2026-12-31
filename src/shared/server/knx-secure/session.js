@@ -22,6 +22,8 @@ function withTpdu(cemi, tpdu) {
   return out;
 }
 const tpduOfFrame = (f) => Uint8Array.from([f.tpci, ...f.apdu]);
+// Inhalt weg, Folgenummer bleibt: Die Verbindung bestätigt das Telegramm, aber keine Abfrage erkennt darin ihre Antwort.
+const withoutContent = (cemi, f) => withTpdu(cemi, Uint8Array.of(f.tpci | 0x03, 0xf1));
 const secureData = (t) => isSecureTpdu(t) && t.length >= 3 && parseScf(t[2]).service === SAL.DATA;
 
 function tryOpen(f, keys, group = !!f.group) {
@@ -119,7 +121,9 @@ export function createSecureSession({ seq: minSeq = 0, now = Date.now, random = 
       },
       open(cemi) {
         const f = parseLData(cemi);
-        if (!f || f.kind !== 'ind' || (f.tpci & 0x80) || !secureData(tpduOfFrame(f))) return cemi;
+        if (!f || f.kind !== 'ind' || (f.tpci & 0x80)) return cemi;
+        if (!isSecureTpdu(tpduOfFrame(f))) return sealing && !f.group && f.apdu.length ? withoutContent(cemi, f) : cemi;
+        if (!secureData(tpduOfFrame(f))) return cemi;
         const r = tryOpen(f, pending ? [pending, current] : [current]);
         if (!r || (minRemote !== null && r.seq < minRemote)) return null;
         if (minRemote !== null) minRemote = r.seq + 1;

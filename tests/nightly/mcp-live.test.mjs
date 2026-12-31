@@ -40,7 +40,7 @@ test('Verbindung, Lesen und Ändern stehen mit Projekt, Gerät und vorher/nachhe
   const a = await letzter();
   assert.deepEqual([a.kind, a.state, a.result.count, a.result.rows], ['change', 'done', 1, [{ label: stufe.name, page: stufe.seite, field: 'value', before: stufe.wert, after: '7' }]]);
   assert.ok(a.end >= a.start);
-  assert.deepEqual((await hole()).projects, [{ id: prj, name: 'Testprojekt', locked: false, open: true, right: 'aendern', bus: 'programmieren', extra: [], devices: [{ id: dev, address: ADRESSE, name: 'Testgerät' }] }]);
+  assert.deepEqual((await hole()).projects, [{ id: prj, name: 'Testprojekt', locked: false, open: true, right: 'aendern', bus: 'programmieren', extra: [], hidden: false, devices: [{ id: dev, address: ADRESSE, name: 'Testgerät' }] }]);
 });
 
 test('Schreiben und Vergleichen: ein Eintrag je Auftrag, mit Schritten und gemessenem Fortschritt', async () => {
@@ -135,6 +135,9 @@ test('gesperrte Felder ohne Wert, auch wenn nur eine Seite gesperrt ist', async 
   for (const [vorher, nachher] of [[{ ...p, wert: '4711' }, p], [p, { ...p, wert: '4711' }]]) assert.deepEqual(changeResult({ vorher: [vorher], nachher: [nachher] }).rows, [{ label: 'Code', page: 'S', field: 'value', locked: true }]);
   assert.deepEqual(changeResult({ vorher: [{ ...p, wert: '1' }], nachher: [{ ...p, ausgeblendet: true }] }).rows[0].after, null);
   assert.deepEqual(readResult('geraete', { gesamt: 4, eintraege: ['x'] }), { count: 4 });
+  const viele = (body) => readResult('geraeteProgrammierenVorbereiten', body);
+  assert.deepEqual([viele({ geraete: [{}] }), viele({ geraete: [], gehtNicht: [{}] }), viele({ geraete: [], spaeter: {} }), viele({ geraete: [], schonAktuell: [{}] })].map((y) => y.upToDate), [false, false, false, true]);
+  assert.deepEqual(readResult('parameterMehrererGeraete', { treffer: 6, geraete: 3, eintraege: ['x'] }), { count: 6 });
   await warte(100);
   assert.ok(!JSON.stringify([ereignisse, await hole()]).includes('192.0.2'));
 });
@@ -278,7 +281,7 @@ test('Obergrenze: die ältesten gehen zuerst, ein laufender Auftrag bleibt', asy
 test('jede Aktion des Zugangs hat eine Farbe', async () => {
   const { createActions } = await import('../../src/editor/server/claude/actions.js');
   const { read, write } = createActions(projects);
-  for (const a of [...Object.keys(read), ...Object.keys(write), 'verbindungen', 'verbindungWaehlen', 'geraetAuslesen', 'parameterVergleichen', 'auftrag', 'auftragAbbrechen', 'programmierenVorbereiten', 'programmierenStarten', 'zuruecknehmen', 'projekte', ...TWO_STEPS]) assert.ok(kindOf(a), a);
+  for (const a of [...Object.keys(read), ...Object.keys(write), 'verbindungen', 'verbindungWaehlen', 'geraetAuslesen', 'parameterVergleichen', 'auftrag', 'auftragAbbrechen', 'programmierenVorbereiten', 'programmierenStarten', 'geraeteProgrammierenVorbereiten', 'geraeteProgrammierenStarten', 'zuruecknehmen', 'verlaufSpringen', 'projekte', ...TWO_STEPS]) assert.ok(kindOf(a), a);
 });
 
 test('bricht die Verbindung vor der Antwort ab, läuft nichts ewig weiter; ein Auftrag läuft dagegen zu Ende', async () => {
@@ -308,6 +311,24 @@ test('wird ein Projekt während eines Auftrags gesperrt, schreibt der nichts zur
   await warte(5);
   const [x1] = live.snapshot().entries;
   assert.deepEqual([x1.state, x1.device, x1.result], ['done', null, null]);
+});
+
+test('wurde das Projekt gesperrt, bleiben auch die nächsten Geräte desselben Auftrags verborgen', async () => {
+  let gesperrt = false;
+  const live = createLive({ send: () => {}, isLocked: () => gesperrt, sendMs: 0 });
+  const e = live.begin({ action: 'geraeteProgrammierenStarten', project: 'p', program: 'KI' });
+  const offen = new Promise(() => {});
+  const order = { state: 'running', devices: [{ adresse: '1.1.1', name: 'Geheimgerät' }, { adresse: '1.1.2', name: 'Zweites' }], settled: offen, progress: () => ({ phase: 'plan' }), view: () => ({}) };
+  const kind = (n) => ({ state: 'running', place: { n, total: 2 }, device: { id: `g${n}`, adresse: `1.1.${n}`, name: 'Geheimgerät' }, settled: offen, progress: () => ({ phase: 'write' }), view: () => ({}) });
+  live.order(e, order);
+  order.onChild(kind(1));
+  assert.deepEqual(live.snapshot().entries.map((y) => [y.target?.group, y.device?.address, y.place?.n, y.program]), [['1.1.1 +1', undefined, undefined, 'KI'], [undefined, '1.1.1', 1, 'KI']]);
+  gesperrt = true;
+  live.locked('p');
+  await warte(5);
+  gesperrt = false;
+  order.onChild(kind(2));
+  assert.deepEqual(live.snapshot().entries.map((y) => [y.hidden, y.device, y.target, y.place ?? null]), Array(3).fill([true, null, null, null]));
 });
 
 test('ein abgebrochenes Auslesen endet als abgebrochen, eine Störung beim Auswerten als Fehler', async () => {

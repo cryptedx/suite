@@ -190,6 +190,6 @@ export function readKeyring(data, keyringPassword, { passwordHash = keyringPassw
     })),
   };
   if (!signed && (!blocks || badBlocks)) throw new KeyringReadError('password');
-  if (!signed && strict) throw new KeyringReadError('format');
+  if (!signed) throw new KeyringReadError(strict ? 'format' : 'signature');
   return out;
 }

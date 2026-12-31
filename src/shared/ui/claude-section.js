@@ -18,20 +18,24 @@ export function renderClaudeSections(ctx, { sectionHead }) {
 
   const busRights = () => [['aus', t('Kein KNX-Bus')], ['auslesen', t('Geräte auslesen')], ['programmieren', t('Auslesen und programmieren')]];
   const rights = () => [['aus', t('Kein Zugriff')], ['lesen', t('Nur lesen')], ['aendern', t('Lesen und ändern')]];
-  const extras = () => [
+  const extras = (bus) => [
+    ...(bus === 'programmieren' ? [['mehrere', t('Mehrere Geräte in einem Auftrag programmieren'), t('Mit einem einzigen Ja schreibt es dann bis zu 20 Geräte nacheinander. Scheitert eines, hält es an.')]] : []),
     ['entladen', t('Geräte entladen'), t('Das Gerät arbeitet danach nicht mehr, bis es ganz programmiert ist.')],
     ['neustart', t('Geräte neu starten'), t('Dabei kann ein Gerät kurz ausfallen und Ausgänge schalten.')],
     ['scannen', t('Linien scannen'), t('Fragt alle Adressen einer Linie. Ändert nichts, belastet aber den Bus.')],
     ['senden', t('Telegramme senden'), t('Damit lässt sich alles auslösen, was am Bus hängt, etwa Licht, Rollläden, Markisen oder Türen.')],
+    ['werte', t('Werte vom Bus lesen'), t('Fragt einzelne Gruppenadressen ab und zeigt, was die App zuletzt mitgehört hat. Ändert keinen Wert, sagt aber, was im Haus gerade geschieht.')],
   ];
-  function extraRow(id, on, [name, title, hint]) {
-    const field = `settings-claude-extra-${id}-${name}`;
+  function checkRow(field, on, change, title, hint) {
     const check = el('input', 'project-check', { id: field, type: 'checkbox', 'aria-describedby': `${field}-hint`, ...NO_AUTOFILL });
-    check.checked = on.includes(name);
-    check.addEventListener('change', () => save(api().setRights(id, { extra: { name, on: check.checked } })));
+    check.checked = on;
+    check.addEventListener('change', () => save(change(check.checked)));
     return el('div', 'settings-claude-extra', {}, el('label', 'project-check-row', { for: field }, check, el('span', '', { text: title })), el('p', 'settings-hint', { id: `${field}-hint`, text: hint }));
   }
-  function projectRow({ id, name, right, bus, extra = [] }) {
+  const extraRow = (id, on, [name, title, hint]) => checkRow(`settings-claude-extra-${id}-${name}`, on.includes(name), (v) => api().setRights(id, { extra: { name, on: v } }), title, hint);
+  const hiddenRow = (id, on) => checkRow(`settings-claude-hidden-${id}`, on, (v) => api().setRights(id, { hidden: v }), t('Versteckte Einstellungen der Geräte'),
+    t('Zeigt, was der Hersteller nicht zum Ändern vorgesehen hat. Mit „Lesen und ändern“ darf das KI-Programm es auch umstellen. Falsche Werte können ein Gerät stören.'));
+  function projectRow({ id, name, right, bus, extra = [], hidden = false }) {
     const choice = (field, text, options, now, change) => {
       const sel = uiSelect('project-input project-select', { id: field }, options.map(([value, label]) => ({ value, label, selected: value === now })), { search: false });
       const lab = el('label', 'project-setting-label', { for: field, text });
@@ -41,8 +45,9 @@ export function renderClaudeSections(ctx, { sectionHead }) {
     };
     return el('div', 'settings-claude-row', {},
       ...choice(`settings-claude-${id}`, name, rights(), right, (v) => api().setRights(id, { right: v })),
+      ...(right === 'aus' ? [] : [el('div', 'settings-claude-extras', {}, hiddenRow(id, hidden))]),
       ...(right === 'aus' ? [] : choice(`settings-claude-bus-${id}`, t('Am KNX-Bus'), busRights(), bus, (v) => api().setRights(id, { bus: v }))),
-      ...(bus === 'aus' ? [] : [el('div', 'settings-claude-extras', { role: 'group', 'aria-label': t('{name}: einzeln freigeben', { name }) }, ...extras().map((x) => extraRow(id, extra, x)))]));
+      ...(bus === 'aus' ? [] : [el('div', 'settings-claude-extras', { role: 'group', 'aria-label': t('{name}: einzeln freigeben', { name }) }, ...extras(bus).map((x) => extraRow(id, extra, x)))]));
   }
   function setupRow({ id, title, hint, text }) {
     const code = el('pre', 'settings-claude-code', { id: `settings-claude-setup-${id}`, tabindex: '0', text });
@@ -80,7 +85,7 @@ export function renderClaudeSections(ctx, { sectionHead }) {
       el('p', 'settings-hint', { text: t('Neue Projekte darf ein KI-Programm nur lesen. Zugriff gibt es immer nur, solange das Projekt in einem Fenster geöffnet und entsperrt ist. Änderungen stehen als „MCP: …“ im Verlauf und lassen sich zurücknehmen.') }),
       el('p', 'settings-hint', { text: t('„Geräte auslesen“ erlaubt dem KI-Programm, am echten KNX-Bus einzelne Geräte zu lesen. Es soll vorher fragen; ob es das tut, kann die App nicht prüfen. Am Gerät ändert sich nichts.') }),
       el('p', 'settings-hint', { text: t('„Auslesen und programmieren“ erlaubt dem KI-Programm, das Projekt in einzelne Geräte zu schreiben. Ein Abbruch dabei kann ein Gerät außer Betrieb setzen, bis es neu programmiert ist. Am besten nur einschalten, solange du es brauchst.') }),
-      el('p', 'settings-hint', { text: t('Entladen, Neustart, Scannen und Senden sind einzeln freizugeben und anfangs aus. Das KI-Programm muss jeden Einsatz erst vorbereiten und soll dann dein Ja abwarten; ob es das tut, kann die App nicht prüfen.') }),
+      el('p', 'settings-hint', { text: t('Mehrere Geräte in einem Auftrag, Entladen, Neustart, Scannen, Senden und Werte lesen sind einzeln freizugeben und anfangs aus. Das KI-Programm muss jeden Einsatz am Bus erst vorbereiten und soll dann dein Ja abwarten; ob es das tut, kann die App nicht prüfen.') }),
       list));
   const setup = el('section', 'settings-section', { 'data-section': 'claude-setup', hidden: true },
     sectionHead('console', t('In einem KI-Programm einrichten')),

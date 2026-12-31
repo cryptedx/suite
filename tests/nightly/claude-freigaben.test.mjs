@@ -9,6 +9,7 @@ import { parseCemi } from '../../src/shared/core/cemi.js';
 import { ADRESSE, starteAnlage } from './claude-anlage.mjs';
 
 let x; let L; let projects; let prj; let dev; let geraet; let gut; let abgelehnt; let recht; let gas; let gesendet = [];
+const FREMDE = ['14.1.1', '14.1.128', '14.1.255'];
 const AKTIONEN = { entladen: ['geraetEntladen', { adresse: ADRESSE }], neustart: ['geraetNeustarten', { adresse: ADRESSE }], scannen: ['linieScannen', { linie: '14.1' }], senden: ['telegrammSenden', { gruppenadresse: '1/0/1', wert: true }] };
 const schalte = (name, on) => recht({ extra: { name, on } });
 const rechteVon = async () => (await x.claude('projekte')).projekte.find((p) => p.id === prj);
@@ -18,7 +19,8 @@ const beides = async (aktion, args) => { const v = await gut(aktion, args); asse
 const laden = async () => { const v = await gut('programmierenVorbereiten', { adresse: ADRESSE, art: 'ganz' }); return fertig(await gut('programmierenStarten', { adresse: ADRESSE, freigabe: v.freigabe })); };
 
 before(async () => {
-  x = await starteAnlage({ produkt: 'afc9v11', datei: 'testdevice-07b0-prd-v11' });
+  // Der Scan geht hier schneller durch die 256 Adressen und wartet am Ende kürzer als am echten Bus
+  x = await starteAnlage({ produkt: 'afc9v11', datei: 'testdevice-07b0-prd-v11', timing: { scan: { pauseMs: 0, ddGapMs: 5, collectMs: 2000 } }, fremde: FREMDE });
   ({ L, projects, prj, dev, geraet, gut, abgelehnt, recht } = x);
   await recht({ right: 'aendern', bus: 'programmieren' });
   await gut('verbindungWaehlen', { verbindung: x.verbindung });
@@ -200,7 +202,7 @@ test('entladen und neu starten: anderes Gerät an der Adresse, Koppler, IP-Gerä
   assert.equal(JSON.stringify(persist(geraet)), stand);
   const { createProgramActions } = await import('../../src/editor/server/claude/program.js');
   const d = projects.readProjectShared(prj).devices.find((y) => y.id === dev);
-  const mit = (aktion, item, base = {}) => createProgramActions({ store: projects, plan: async (o) => ({ ...await L.programHooks.plan(o), ...item }), approvals: { give: () => ({ freigabe: 'x' }) }, base: { deviceAt: () => d, fixedConnection: () => ({ verbindung: 'v' }), onlyThisDevice: () => {}, isInterface: () => false, ...base } }).actions[aktion]({ prj, adresse: ADRESSE }, () => {});
+  const mit = (aktion, item, base = {}) => createProgramActions({ store: projects, plan: async (o) => ({ ...await L.programHooks.plan(o), ...item }), approvals: { give: () => ({ freigabe: 'x' }) }, base: { guardNote: () => ({}), deviceAt: () => d, fixedConnection: () => ({ verbindung: 'v' }), onlyThisDevice: () => {}, isInterface: () => false, ...base } }).actions[aktion]({ prj, adresse: ADRESSE }, () => {});
   for (const aktion of ['geraetEntladen', 'geraetNeustarten']) {
     assert.ok((await mit(aktion, {})).freigabe);
     for (const [item, base] of [[{ mask: 0x091a }], [{ mask: 0x57b0 }], [{ ipEnabled: true }], [{ segmentCoupler: true }], [{}, { isInterface: () => true }]]) await assert.rejects(mit(aktion, item, base), (e) => e.extra?.code === 'nurImFenster', JSON.stringify(item));
@@ -248,6 +250,9 @@ test('scannen: genau eine Linie des Projekts, über die gewählte Verbindung, oh
   assert.deepEqual([r.zustand, r.linie], ['fertig', '14.1'], JSON.stringify(r));
   const g = r.ergebnis.gefunden.find((d) => d.adresse === ADRESSE);
   assert.deepEqual([g.antwortet, g.maske, g.imProjekt], ['ja', '07B0', ['Testgerät']]);
+  // Stehen nicht im Projekt: Die findet nur, wer die Linie von der ersten bis zur letzten Adresse durchgeht
+  const fremde = r.ergebnis.gefunden.filter((d) => FREMDE.includes(d.adresse)).map((d) => [d.adresse, d.antwortet, d.imProjekt]);
+  assert.deepEqual(fremde, FREMDE.map((adresse) => [adresse, 'ja', []]), JSON.stringify(r));
   assert.deepEqual(r.ergebnis.antwortenNicht, [{ adresse: '14.1.77', name: 'Stummes Gerät' }]);
   assert.doesNotMatch(JSON.stringify(r), /00FA07B00001|serial/i);
   // Ein leeres Gerät hat keine Applikation

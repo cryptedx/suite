@@ -1,5 +1,5 @@
 // Der Leitstand: Kreis, Leitungen, Projekte, Geräte. Gezeichnet wird bei Änderungen, bewegt nur, solange etwas läuft oder nachleuchtet.
-import { fractionOf, isRefusal, toneOf, verdictOf } from './state.js';
+import { fractionOf, isMany, isRefusal, toneOf, verdictOf } from './state.js';
 import { layoutStage } from './layout.js';
 import { doneText, endText, iconOf, lineName, percentText, phaseText, projectName, stepText } from './texts.js';
 import { deviceGlyph } from './device-glyph.js';
@@ -80,7 +80,7 @@ export function createStage({ onDevice, onProject, glyph, ticking = () => true }
     const pills = layout.pills.map((p) => {
       const project = byId.get(p.project);
       const name = projectName(project);
-      const g = svg('g', { class: `mcp-pill${project.locked || project.gone ? ' is-closed' : ''}`, 'data-project': p.project }, svg('rect', { class: 'mcp-box', x: p.x, y: p.y, width: p.w, height: p.h, rx: p.h / 2 }),
+      const g = svg('g', { class: `mcp-pill${project.locked ? ' is-closed' : ''}`, 'data-project': p.project }, svg('rect', { class: 'mcp-box', x: p.x, y: p.y, width: p.w, height: p.h, rx: p.h / 2 }),
         svg('text', { class: 'mcp-glyph', x: p.x + 30, y: p.y + p.h / 2 + 8, text: glyph(project.locked ? 'lock-outline' : 'home-city-outline') }), svg('text', { x: p.x + 50, y: p.y + p.h / 2 + 5, text: fit(name, p.w - 66, '13px "Segoe UI", Selawik, sans-serif') }));
       button(g, name, () => onProject(p.project));
       return { ...p, g, wire: wire(p.path, p.project) };
@@ -140,8 +140,8 @@ export function createStage({ onDevice, onProject, glyph, ticking = () => true }
     const onDeviceNow = !!e?.device && (e.kind === 'busRead' || e.kind === 'write');
 
     const tile = e?.device ? parts.tiles.find((x) => x.project === e.project && x.device.id === e.device.id) : null;
-    // Ein Scan gilt einer Linie, ein Telegramm geht über den ganzen Bus
-    const reach = e && !e.device && !bad && (e.kind === 'busRead' || e.kind === 'write') ? parts.hubs.filter((h) => h.project === e.project && (e.target?.line ? h.line === e.target.line : h.line !== null)) : [];
+    // Ein Scan gilt einer Linie, ein Telegramm geht über den ganzen Bus. Mehrere Geräte nacheinander zeigen sich je Gerät, nicht als alle Linien.
+    const reach = e && !e.device && !bad && !isMany(e) && (e.kind === 'busRead' || e.kind === 'write') ? parts.hubs.filter((h) => h.project === e.project && (e.target?.line ? h.line === e.target.line : h.line !== null)) : [];
     for (const x of parts.tiles) {
       const on = x === tile || (!!e?.target?.line && reach.some((h) => x.path.startsWith(h.path)));
       x.g.classList.toggle('is-on', on);
@@ -213,7 +213,7 @@ export function createStage({ onDevice, onProject, glyph, ticking = () => true }
     get tickerLines() { return layout?.tickerLines ?? 0; },
     // `still`: keine Bewegung, weil das System sie abgeschaltet hat
     show({ width, height, projects, state, now, program, still }) {
-      const next = JSON.stringify([width, height, projects.map((p) => [p.id, p.name, p.locked, p.gone, p.devices])]);
+      const next = JSON.stringify([width, height, projects.map((p) => [p.id, p.name, p.locked, p.devices])]);
       if (next !== sign || !parts) {
         sign = next;
         layout = layoutStage({ width, height, projects });

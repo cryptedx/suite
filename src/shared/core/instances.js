@@ -167,6 +167,8 @@ function finish(tpl, st) {
   model.warnings = [...new Set([...(tpl.warnings ?? []), ...st.warnings])];
   model.allocatorErrors = st.errors;
   model.instanceKey = st.keyParts.join('|');
+  // Zweige, in denen Module stehen, auch gerade nicht gebrauchte: Deren Zweig ist im Modell sonst leer
+  Object.defineProperty(model, 'moduleWhens', { value: new Set([...st.elems.values()].flatMap((e) => e.chain.map((l) => l.w))), configurable: true, enumerable: false });
   Object.defineProperty(model, 'instanceTrace', { value: st.trace, configurable: true, enumerable: false });
   return { model, key: model.instanceKey };
 }

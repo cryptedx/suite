@@ -54,6 +54,7 @@ import { createLogin } from '../ui/login.js';
 import { resetRestoredGuards } from '../ui/nav-control.js';
 import { serverBoot } from '../ui/server-boot.js';
 import { linkSuiteHome } from '../ui/suite-home-link.js';
+import { startSuiteClient } from '../ui/suite-client.js';
 import { setLogoTooltip } from '../ui/logo-tooltip.js';
 import { isUnreachable, createApiClient, httpTransport } from '../platform/api-client.js';
 import { switchesOf, toolsOf } from '../ui/panel-switches.js';
@@ -208,7 +209,11 @@ async function start(spec, settings, preloaded = null) {
     hold: () => ctx.holdEditSessions?.(),
   });
   const logoMenu = createLogoMenu(document.body, { onStatus: logoStatus, logout });
-  serverBoot(ctx).then((sb) => { logoMenu.update({ about: sb.about }); linkSuiteHome({ suite: sb.suite }); setLogoTooltip(sb.about, APP_NAME); }).catch(() => {});
+  serverBoot(ctx).then((sb) => {
+    logoMenu.update({ about: sb.about }); linkSuiteHome({ suite: sb.suite }); setLogoTooltip(sb.about, APP_NAME);
+    ctx.clientLink = startSuiteClient({ suite: sb.suite, app: 'editor', projects: () => ctx.monitorProjects?.().map((p) => p.id) ?? [] });
+    ctx.serverStatus?.attach(ctx.clientLink);
+  }).catch(() => {});
 
   ctx.S = newState();
   try { ctx.session = window.sessionStorage ?? null; } catch { ctx.session = null; }
@@ -322,6 +327,7 @@ async function start(spec, settings, preloaded = null) {
   ctx.settingsKey = createSettingsKey();
   if (window.__OPENKNX_TEST__) window.__openknx.ctx = ctx;
   $('#reset-values').addEventListener('click', () => ctx.resetValues(ctx.mainState?.() ?? ctx.S));
+  $('#hidden-switches')?.addEventListener('click', () => ctx.openHiddenSwitches(ctx.mainState?.() ?? ctx.S));
   $('#recalc-values')?.addEventListener('click', () => ctx.recalcValues(ctx.mainState?.() ?? ctx.S));
   ctx.wirePropsToggles();
   $('#help-toggle').addEventListener('click', () => ctx.toggleHelp('main'));
@@ -447,6 +453,8 @@ async function start(spec, settings, preloaded = null) {
     extra: () => ctx.catalogExtra?.() ?? null,
     updates: !!config.features.onlineCatalog,
     project: () => ctx.catalogProject?.() ?? null,
+    onDevice: (prj, dev) => ctx.openCatalogDevice?.(prj, dev),
+    onLoaded: (products) => ctx.globalCatalogLoaded?.(products),
     onNode: () => { ctx.renderCatalogContext?.(); ctx.renderCatalogBar?.(); },
     onBeforeOverwrite: () => ctx.flushSaves(),
     onReplaced: (list) => { for (const x of list) if (x?.from) ctx.deviceUndo?.forgetCatalog(x.from); ctx.replaceTabs(list); },

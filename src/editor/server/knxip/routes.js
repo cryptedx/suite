@@ -12,6 +12,7 @@ import { createConnectionTester, accessCandidatesFor } from '../../../shared/ser
 import { createTunnelChoices } from '../../../shared/server/knxip/tunnel-choices.js';
 import { isRouterTunnel, routingSecuredBySearch, CONNECTION_AUTO } from '../../../shared/core/knxip.js';
 import { busyText, fixedTunnelMessage, isNoMoreConnections } from '../../../shared/core/bus-status-text.js';
+import { SECURE_ERROR_TEXT } from '../../../shared/core/secure-error-text.js';
 import { readKeyring, KeyringReadError } from '../../../shared/server/knx-secure/keyring.js';
 import { CloudTokenError, MAX_TOKEN } from './cloud-tokens.js';
 import { createSecureAccessSessionApi, unlockKeyringFor } from '../../../shared/server/knxip/secure-access-session-api.js';
@@ -40,6 +41,7 @@ export function busFailure(req, e) {
   if (Object.hasOwn(USB_ERROR_TEXT, e.code)) return { status: 409, error: req.t(USB_ERROR_TEXT[e.code], { detail: e.detail || '?' }), code: e.code };
   if (fixedTunnelMessage(e)) return { status: e.code === 'secureNoAccess' ? 409 : 502, error: busyText(e, req.t), code: e.code, detail: e.detail, params: e.params };
   if (e.params?.users && isNoMoreConnections(e.code, e.detail)) return { status: 502, error: busyText(e, req.t), code: e.code, detail: e.detail, params: { users: e.params.users, ...(e.params.tunnels && { tunnels: e.params.tunnels }), ...(e.params.noAccess && { noAccess: e.params.noAccess }) } };
+  if (Object.hasOwn(SECURE_ERROR_TEXT, e.code)) return { status: 409, error: req.t(SECURE_ERROR_TEXT[e.code]), code: e.code };
   switch (e.code) {
     case 'passive': return { status: 409, error: req.t('Im Busmonitor wird nichts gesendet.'), code: 'busmonitorActive' };
     case 'notConnected': case 'none': return { status: 409, error: req.t('Keine Verbindung zum Bus.'), code: e.code };
@@ -113,7 +115,7 @@ function fixedRegistry(bus, busmonitor) {
   };
 }
 
-export function diagnosticsRoutes(app, { discovery, connections, monitor, bus, busmonitor, monitors = null, toolBus = null, toolsBus = null, toolLanes = null, lineScan, device = null, progModeSearch = null, deviceTarget = null, deviceBus = null, deviceBusTarget = null, infoTarget = null, program = null, programHooks = null, programQueue = null, symbolsWrite = null, projectLocked = null, lockedError = null, serverId = null, lastValues = null, projectExists = null, cloudSend = null, groupSend = null, groupSendTargets = null, groupObjects = null, connectionTest = null, routingSecure = null, secureAccess = null, online = null, onlineTarget = null, editGuard = null, log = null, projectConnections = null, multicastOf = null, cloudTokens = null, createRunBus = null, openSecure = null, usbInfo = null }) {
+export function diagnosticsRoutes(app, { discovery, connections, monitor, bus, busmonitor, monitors = null, toolBus = null, toolsBus = null, toolLanes = null, lineScan, device = null, progModeSearch = null, deviceTarget = null, deviceBus = null, deviceBusTarget = null, infoTarget = null, program = null, programHooks = null, programQueue = null, symbolsWrite = null, projectLocked = null, lockedError = null, serverId = null, lastValues = null, projectExists = null, cloudSend = null, groupSend = null, groupSendTargets = null, groupObjects = null, connectionTest = null, routingSecure = null, secureAccess = null, online = null, onlineTarget = null, editGuard = null, log = null, projectConnections = null, multicastOf = null, cloudTokens = null, createRunBus = null, bindTestSteps = null, openSecure = null, usbInfo = null }) {
   const json = express.json({ limit: '16kb', type: 'application/json' });
   const registry = monitors ?? fixedRegistry(bus, busmonitor);
   let testRuns = null;
@@ -335,6 +337,7 @@ export function diagnosticsRoutes(app, { discovery, connections, monitor, bus, b
         let ring;
         try { ring = readKeyring(Buffer.from(b.knxkeys, 'base64'), typeof b.password === 'string' ? b.password : ''); } catch (e) {
           if (!(e instanceof KeyringReadError)) throw e;
+          if (e.code === 'signature') throw new ConnectionError(400, 'Die Signatur des Schlüsselbunds stimmt nicht. Die Datei wurde nach dem Export verändert oder ist beschädigt. Bitte neu exportieren.', { code: 'signature' });
           throw e.code === 'password' ? new ConnectionError(400, 'Das Passwort der importierten Datei ist falsch.', { code: 'foreignPassword' }) : new ConnectionError(400, 'Die Datei ist kein Schlüsselbund (.knxkeys).', { code: 'format' });
         }
         if (!ring.backbone?.key) throw new ConnectionError(400, 'Die Datei enthält keinen Backbone Key.', { code: 'noBackbone' });
@@ -359,8 +362,12 @@ export function diagnosticsRoutes(app, { discovery, connections, monitor, bus, b
     }));
   }
   if (secureAccess?.ram) {
-    const session = createSecureAccessSessionApi({ ram: secureAccess.ram, keyring });
-    app.get('/api/diagnostics/secure-access/session/pending', guard((req, res) => res.json(session.pending())));
+    const session = createSecureAccessSessionApi({ ram: secureAccess.ram, keyring, authCodeOf: secureAccess.authCodeOf });
+    app.get('/api/diagnostics/secure-access/session/pending', async (req, res) => {
+      let answer;
+      try { const p = await session.pending(); answer = () => res.json(p); } catch (e) { answer = () => { throw e; }; }
+      guard(answer)(req, res);
+    });
     app.get('/api/diagnostics/secure-access/session', guard((req, res) => res.json(session.list())));
     app.put('/api/diagnostics/secure-access/session', json, guard((req, res) => res.json(session.put(req.body))));
     app.delete('/api/diagnostics/secure-access/session', guard((req, res) => res.json(session.remove(req.query))));
@@ -543,7 +550,7 @@ export function diagnosticsRoutes(app, { discovery, connections, monitor, bus, b
       sendOf({ monitorInst: inst, monitorMode: 'group', testRun: true, body, t, secureValue: (v) => { value = v; } }, res).then(() => resolve({ status: 500, body: { code: 'internal' } }), reject);
     });
     const describeError = (x, t) => busFailure({ t }, Object.assign(new BusError(x.code, x.detail), x.params ? { params: x.params } : {}))?.error ?? t('Fehler bei der Verbindung zum Bus ({detail}).', { detail: x.detail || x.code });
-    const runs = createTestRuns({ createRunBus, sendVia, open: openSecure, projectExists, describeError, log,
+    const runs = createTestRuns({ createRunBus, sendVia, open: openSecure, projectExists, bind: bindTestSteps, describeError, log,
       onValue: lastValues && ((project, tg, dir) => { lastValues.receive(project, tg, dir, openSecure); if (tg?.service === 'response') lastValues.cancelRead(project, tg.dst); }) });
     testRuns = runs;
     app.locals.testRuns = runs;
@@ -856,10 +863,15 @@ export function diagnosticsRoutes(app, { discovery, connections, monitor, bus, b
           const noTask = () => { if (programQueue?.taskActive?.()) throw new DeviceError(409, 'busy'); };
           noTask();
           await deviceBus?.closeFor?.({ project });
-          const items = await programHooks.targets({ project, kind, devices: b.devices, mode, oldIas: b.oldIas, batch });
-          noTask();
-          const job = program.start({ kind, project, items, mode, keepIa: b.keepIa === true, batch, startedAt: b.startedAt, receivedAt: received, onDevice: programHooks.onDevice({ project, keepIa: b.keepIa === true }),
-            job: { tag: jobTag(req, { scope: 'project', project, meta: { kind, devices: Array.isArray(b.devices) ? b.devices.filter((x) => typeof x === 'string').slice(0, 500) : [] } }) } });
+          const release = programHooks.planning?.(project, b.devices);
+          let job;
+          try {
+            const items = await programHooks.targets({ project, kind, devices: b.devices, mode, oldIas: b.oldIas, batch });
+            noTask();
+            editGuard?.(req, project);
+            job = program.start({ kind, project, items, mode, keepIa: b.keepIa === true, batch, startedAt: b.startedAt, receivedAt: received, onDevice: programHooks.onDevice({ project, keepIa: b.keepIa === true }),
+              job: { tag: jobTag(req, { scope: 'project', project, meta: { kind, devices: Array.isArray(b.devices) ? b.devices.filter((x) => typeof x === 'string').slice(0, 500) : [] } }) } });
+          } finally { release?.(); }
           res.status(202).json(program.view(job));
         } catch (e) { fail(req, res, e); }
       });

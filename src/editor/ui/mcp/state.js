@@ -4,10 +4,12 @@ const MAX_ENTRIES = 500; // wie im Server
 export const GLOW_MS = 2600; // So lange bleibt zu sehen, was in Millisekunden vorbei war
 
 // Neustart und Telegramme ändern nicht, was im Gerät steht
+export const isMany = (e) => e?.action === 'geraeteProgrammierenStarten';
 const unloads = (e) => e.action === 'geraetEntladen' && e.state !== 'refused' && e.state !== 'running' && e.result?.unloaded !== false;
 export const isRefusal = (e) => e.state === 'refused' || e.state === 'failed' || e.state === 'cancelled';
 export const toneOf = (e) => (!e ? 'idle' : e.state === 'refused' || e.state === 'failed' ? 'bad' : e.kind);
-export const fractionOf = (e) => (e?.state === 'running' && e.progress?.total > 0 ? Math.min(1, Math.max(0, e.progress.done / e.progress.total)) : null);
+// Geräte sind verschieden groß: Ihre Zahl ist kein Anteil
+export const fractionOf = (e) => (e?.state === 'running' && e.progress?.total > 0 && e.progress.unit !== 'devices' ? Math.min(1, Math.max(0, e.progress.done / e.progress.total)) : null);
 
 export function createLiveState({ now = () => performance.now() } = {}) {
   const entries = new Map();
@@ -74,7 +76,8 @@ export function createLiveState({ now = () => performance.now() } = {}) {
         if (!visible(project)(e)) continue;
         const running = e.state === 'running';
         if (!running && !(t - (ended.get(e.id) ?? -Infinity) < GLOW_MS)) continue;
-        const rank = [running ? 1 : 0, running ? URGENCY[e.kind] : 0, e.id];
+        // Zu Ende zählt der ganze Auftrag mehr als sein letztes Gerät, aber weniger als alles danach
+        const rank = [running ? 1 : 0, running ? URGENCY[e.kind] : e.parent ? e.parent - 0.5 : e.id, e.id];
         if (!best || rank[0] > best.rank[0] || (rank[0] === best.rank[0] && (rank[1] > best.rank[1] || (rank[1] === best.rank[1] && rank[2] > best.rank[2])))) best = { entry: e, rank, since: running ? null : t - ended.get(e.id) };
       }
       return best && { entry: best.entry, running: best.rank[0] === 1, since: best.since };
@@ -88,16 +91,24 @@ export function createLiveState({ now = () => performance.now() } = {}) {
   };
 }
 
-// Projekte, die im Tab einen Platz haben: offene, und andere nur, wenn dort etwas passiert ist
+// Projekte, die im Tab einen Platz haben: offene, und andere nur, wenn dort etwas passiert ist. Gelöschte stehen nur noch im Protokoll unter „Alle Projekte“.
 export function shownProjects(state) {
   const seen = new Set(state.list().map((e) => e.project).filter(Boolean));
-  const known = state.projects.filter((p) => p.open || seen.has(p.id));
-  return [...known, ...[...seen].filter((id) => !state.project(id)).map((id) => ({ id, name: null, gone: true, open: false, locked: false, devices: [] }))];
+  return state.projects.filter((p) => p.open || seen.has(p.id));
+}
+
+// Gibt es das gewählte Projekt für den Tab nicht mehr (gelöscht, oder ohne Zugriff und ohne Einträge), gelten wieder alle. null: Es bleibt, wie es ist.
+export function keepSelection(state, { project, focus }) {
+  const gone = (id) => state.on && !state.project(id);
+  if (project && gone(project)) return { project: null, focus: null };
+  return focus && gone(focus.project) ? { project, focus: null } : null;
 }
 
 // Der Reiter ist offen, das Projekt aber gesperrt, etwa nach der Selbstsperre. `tabs` sind die offenen Reiter mit Namen.
 export const lockedTab = (state, tabs, project = null) => tabs.find((x) => (!project || x.id === project) && state.project(x.id)?.locked) ?? null;
 
+// Diese Einträge nennen kein Gerät, können aber jedes betreffen
+const ANY_DEVICE = ['zuruecknehmen', 'verlaufSpringen', 'aenderungenZusammen', 'gruppenadresseVerschieben'];
 export const deviceEntries = (state, project, device) => state.list(project).filter((e) => e.device?.id === device);
 
 export const STAGES = ['project', 'read', 'compare', 'write', 'verify'];
@@ -107,8 +118,7 @@ export function stagesOf(state, project, device) {
   const mark = (e, ok = true) => (e.state === 'running' ? 'running' : e.state === 'done' ? (ok ? 'done' : null) : 'bad');
   for (const e of state.list(project).toReversed()) {
     const mine = e.device?.id === device;
-    // Zurückgenommenes nennt kein Gerät, kann aber dieses betreffen
-    if (e.action === 'zuruecknehmen' && e.state === 'done') s = s.project ? { project: 'done' } : {};
+    if (ANY_DEVICE.includes(e.action) && e.state === 'done') s = s.project ? { project: 'done' } : {};
     if (!mine) continue;
     if (e.kind === 'change') { if (e.state === 'done') s = { project: 'done' }; } else if (e.kind === 'read') { if (e.state === 'done') s.project ??= 'done'; } else if (e.action === 'geraetEntladen') { if (unloads(e)) s = s.project ? { project: s.project } : {}; } else if (e.action === 'programmierenStarten') {
       s.write = mark(e, e.result?.written === true);
@@ -138,7 +148,7 @@ export function comparisonOf(state, project, device) {
   const compare = all[at];
   const writes = later.filter((e) => e.device?.id === device && e.action === 'programmierenStarten' && e.state !== 'refused' && e.state !== 'running');
   const written = writes.length === 1 && writes[0].basis === compare.id && writes[0].state === 'done' && writes[0].result?.written === true ? writes[0] : null;
-  const changed = later.some((e) => e.kind === 'change' && e.state === 'done' && (e.device?.id === device || e.action === 'zuruecknehmen'));
+  const changed = later.some((e) => e.kind === 'change' && e.state === 'done' && (e.device?.id === device || ANY_DEVICE.includes(e.action)));
   const unloaded = later.some((e) => e.device?.id === device && unloads(e));
   return { compare, written, outdated: changed || unloaded || (written ? written.outdated === true : writes.length > 0 || compare.outdated === true) };
 }
@@ -150,7 +160,7 @@ export function verdictOf(state, project, device) {
   return c.compare.result.equal === true ? 'same' : c.compare.result.equal === false ? 'differs' : null;
 }
 
-export const tableType = (e) => ({ parameterVergleichen: 'compare', geraetAuslesen: 'links', linieScannen: 'scan' }[e.action] ?? 'change');
+export const tableType = (e) => ({ parameterVergleichen: 'compare', geraetAuslesen: 'links', linieScannen: 'scan', werteLesen: 'values', geraeteProgrammierenStarten: 'devices' }[e.action] ?? 'change');
 // Woraus die Tabelle im Fokus besteht: das Jüngste, das Vorher und Nachher kennt
 export function tableOf(state, project, device) {
   for (const e of deviceEntries(state, project, device)) {

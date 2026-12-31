@@ -12,6 +12,8 @@ import { createColumnTable, columnState, sortList } from './column-table.js';
 import { viewStorage } from '../platform/view-storage.js';
 import { t, tn, locale, decSep } from './i18n.js';
 import { N_ } from '../core/i18n.js';
+import { isSecretParam, maskedValue, SECRET_MASK } from '../core/share-secrets.js';
+import { createSecretText } from './secret-field.js';
 import { reconstructCheck, reconstructCheckDetails } from '../core/reconstruct-check.js';
 import { openReconstructCheckDialog, checkTitle } from './reconstruct-check-dialog.js';
 import { developerModeOn } from '../platform/developer-mode.js';
@@ -20,12 +22,14 @@ const ROW_LIMIT = 1500;
 
 const num = (n) => n.toLocaleString(locale());
 
-function displayRaw(e) {
+function rawText(e) {
   const ty = e.type;
   if (ty?.kind === 'enum') return ty.enums.find((x) => x.v === e.raw)?.text ?? e.raw;
   if (ty?.kind === 'checkbox') return checkboxChecked(e.raw) ? t('aktiv') : t('inaktiv');
   return valueText(ty, e.raw, decSep());
 }
+export const displayRaw = (e) => maskedValue(e, e.type, rawText(e));
+export const displayHex = (e) => maskedValue(e, e.type, e.hex);
 
 export function centerIn(box, elm) {
   if (!elm) return;
@@ -54,8 +58,8 @@ function status(e) {
   return ['skipped', t('Nicht geschrieben')];
 }
 
-function statusTitle(e, cls, info, model) {
-  if (cls === 'warning') return textWarning(e.raw, Math.floor(e.size / 8), info.charset, { t, label: charsetText(info, t), zeroTerminate: zeroTerminated(model) }) ?? '';
+export function statusTitle(e, cls, info, model) {
+  if (cls === 'warning') return textWarning(e.raw, Math.floor(e.size / 8), info.charset, { t, label: charsetText(info, t), zeroTerminate: zeroTerminated(model), secret: isSecretParam(e, e.type) }) ?? '';
   if (e.conflict) return false;
   if (e.invisible === 'default' && !e.union) return t('Parameter inaktiv – die Applikation schreibt den Standardwert.');
   if (e.invisible === 'none') return t('Parameter inaktiv – die Applikation schreibt ihn nicht, der Speicher im Gerät bleibt unverändert.');
@@ -292,7 +296,7 @@ ${diff.changed.get(n) === null ? t('Kein bekannter Stand') : `${t('Zuletzt gesch
   adoptMemorySort();
   const columns = MEM_COLUMNS.map((c) => ({ ...c, title: t(c.title) }));
   const ss = columnState(COLS_KEY, columns);
-  rows = sortList(rows, ss.sort, (e, k) => ({ addr: e.bit, bits: e.size, name: e.name, text: textOf(e).trim(), value: displayRaw(e), hex: e.hex, status: status(e)[1] })[k]);
+  rows = sortList(rows, ss.sort, (e, k) => ({ addr: e.bit, bits: e.size, name: e.name, text: textOf(e).trim(), value: displayRaw(e), hex: displayHex(e), status: status(e)[1] })[k]);
 
   const selIdx = state.sel ? rows.findIndex((e) => e.pid === state.sel) : -1;
   const start = selIdx >= ROW_LIMIT ? Math.min(selIdx - Math.floor(ROW_LIMIT / 2), rows.length - ROW_LIMIT) : 0;
@@ -306,7 +310,7 @@ ${diff.changed.get(n) === null ? t('Kein bekannter Stand') : `${t('Zuletzt gesch
       tr.addEventListener('click', () => { state.sel = state.sel === e.pid ? null : e.pid; state.byte = null; state.scrollToSel = true; rerender(); });
       return { tr, cells: {
         addr: addr(e.bit), bits: String(e.size),
-        name: singleLine(e.name), text: singleLine(textOf(e)), value: String(displayRaw(e) ?? ''), hex: e.hex,
+        name: singleLine(e.name), text: singleLine(textOf(e)), value: displayRaw(e) === SECRET_MASK ? createSecretText(String(rawText(e)), { label: singleLine(textOf(e)).trim() }).element : String(displayRaw(e) ?? ''), hex: displayHex(e),
         status: txt,
       }, titles: { status: statusTitle(e, cls, info, model) } };
     },

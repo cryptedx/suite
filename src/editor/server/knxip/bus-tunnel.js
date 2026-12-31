@@ -1,4 +1,4 @@
-import { parseFrame, iaText } from '../../../shared/core/knxip.js';
+import { parseFrame, iaText, FAMILY } from '../../../shared/core/knxip.js';
 import {
   TUNNEL_SERVICE as S, CONNECT_STATUS, buildConnectRequest, parseConnectResponse, buildDisconnectRequest,
   buildDisconnectResponse, parseChannelStatus, tunnelHpai, TUNNEL_LAYER, LAYER_REFUSED, NO_MORE_CONNECTIONS,
@@ -7,9 +7,9 @@ import { createTunnelEngine } from '../../../shared/server/knxip/tunnel-engine.j
 import { parseLData } from '../../../shared/core/line-scan.js';
 import { rfLinkFrame } from '../../core/cemi-rf.js';
 import { openSecureSocket } from '../../../shared/server/knx-secure/ip-secure-tunnel.js';
-import { tryAccesses, closeSecure } from '../../../shared/server/knx-secure/secure-attempts.js';
+import { accessChain, accessList, tryAccesses, closeSecure, speaksPlainOnly } from '../../../shared/server/knx-secure/secure-attempts.js';
 import { openTcpSocket } from '../../../shared/server/knxip/tcp-socket.js';
-import { tunnelOccupancy } from '../../../shared/server/knxip/tunnel-occupancy.js';
+import { searchExtendedAt, tunnelOccupancy } from '../../../shared/server/knxip/tunnel-occupancy.js';
 import { TCP_ROUTE_BACK_HPAI } from '../../../shared/server/knx-secure/ip-secure-wire.js';
 import { BusError, wait, bind, sendTo, closeSocket } from './bus-util.js';
 import { openInterfaceMgmt } from '../../../shared/server/knxip/interface-mgmt.js';
@@ -17,7 +17,7 @@ import { readTunnels, isUniqueError, UNIQUE_TIMING, UNIQUE_MGMT_TIMING } from '.
 
 const CLOUD_CONNECT_MS = 15000;
 
-export function createTunnelLink({ busmon, T, createSocket, openTcp = openTcpSocket, secureAccess, cloudConnect = null, logConn, logFrame, onFrame, drop, attach, detach, connectionsOf = () => [], openMgmt = null, trackClosing = (key, p) => p, settleKey = async () => {} }) {
+export function createTunnelLink({ busmon, T, createSocket, openTcp = openTcpSocket, secureAccess, secureKnown = null, resetKeys = new Map(), cloudConnect = null, logConn, logFrame, onFrame, drop, attach, detach, connectionsOf = () => [], openMgmt = null, trackClosing = (key, p) => p, settleKey = async () => {} }) {
   const withOpen = (e, tg, tunnels = null) => {
     if (!isUniqueError(e)) return e;
     let open = [];
@@ -54,6 +54,15 @@ export function createTunnelLink({ busmon, T, createSocket, openTcp = openTcpSoc
   }
 
   const securedKeys = new Set();
+  const stillSecured = async (tg, signal) => {
+    const { dev } = await searchExtendedAt({ ip: tg.ip, port: tg.port, protocol: tg.protocol === 'tcp' ? 'tcp' : null, createUdp: () => createSocket({ type: 'udp4' }), openTcp, timeoutMs: T.probeMs, signal });
+    return !dev || (dev.secured ?? []).some((f) => f.id === FAMILY.TUNNELLING && f.version > 0);
+  };
+  const withEmpty = (access) => {
+    const list = accessList(access).map(({ alternatives: _a, ...a }) => ({ ...a, ...(a.discard && { discard: (o) => { if (o?.ask) a.discard(o); } }) }));
+    const { fixedTunnel, reservedTunnels, askMore } = access;
+    return Object.assign(accessChain([...list.filter((a) => a.user > 1).map(({ user, authCode, tunnels }) => ({ user, password: '', empty: true, authCode, ...(tunnels && { tunnels }) })), ...list]), fixedTunnel && { fixedTunnel }, reservedTunnels && { reservedTunnels }, askMore && { askMore });
+  };
   async function open(tg) {
     if (tg.cloud) return openCloud(tg);
     if (tg.protocol === 'auto') {
@@ -66,31 +75,38 @@ export function createTunnelLink({ busmon, T, createSocket, openTcp = openTcpSoc
   }
   async function openOne(tg, udpOnly = false) {
     if (busmon && tg.router) throw new BusError('busmonitorRouter');
-    // Einen bestimmten Tunnel gibt es nur über seinen Benutzer, also nie ungesichert versuchen
+    // Einen bestimmten Tunnel gibt es nur über seinen Benutzer, also nie ungesichert versuchen. Ausnahme: Die App hat die Sicherheit selbst ausgeschaltet (reset), dann gibt es keine Benutzer mehr
     const secured = tg.secured || !!tg.tunnelUser;
     const noAccess = () => Object.assign(new BusError('secureNoAccess'), tg.tunnelUser && { params: { tunnelUser: tg.tunnelUser } });
     if (udpOnly && (secured || securedKeys.has(tg.key))) throw new BusError('secureNeedsTcp');
     const signal = tg.signal ?? tg.uniqueSignal ?? null;
     const stopped = () => (signal?.aborted ? new BusError('closed') : null);
     const occupancy = busmon ? null : async () => (tg.occupancy !== undefined ? tg.occupancy : tunnelOccupancy({ ip: tg.ip, port: tg.port, protocol: tg.protocol === 'tcp' ? 'tcp' : null, createUdp: () => createSocket({ type: 'udp4' }), openTcp, timeoutMs: T.probeMs, signal }));
-    const viaSecure = (access) => tryAccesses(access, (a) => openVia(tg, a), { stopped, occupancy }).catch((e) => { throw withOpen(e, tg, { state: 'secure' }); });
-    if (secured) {
+    let used = null;
+    const viaSecure = (access) => tryAccesses(access, (a) => { used = a; return openVia(tg, a); }, { stopped, occupancy }).catch((e) => { throw withOpen(e, tg, { state: 'secure' }); });
+    const reset = resetKeys.get(tg.key) ?? null;
+    const settled = (next) => { if (reset && resetKeys.get(tg.key) === reset) { if (next) resetKeys.set(tg.key, next); else resetKeys.delete(tg.key); } };
+    const secureAgain = async (access) => { const c = await viaSecure(reset?.emptyUsers ? withEmpty(access) : access); if (!used?.empty) settled(null); return c; };
+    // Ein bekannter Zugang geht vor der Angabe aus der Suche. Ungesichert dann nur, wer ausdrücklich UDP wählt.
+    const known = !secured && !udpOnly && !!(await secureKnown?.(tg));
+    if ((secured || known) && !(reset && !(await stillSecured(tg, signal)))) {
       const access = (await secureAccess?.(tg)) ?? null;
       if (!access) throw noAccess();
-      return viaSecure(access);
+      return secureAgain(access).catch((e) => { throw known && speaksPlainOnly(e, tg) ? new BusError('secureExpected') : e; });
     }
+    if (reset && signal?.aborted) throw new BusError('closed');
     if (securedKeys.has(tg.key)) {
       const access = (await secureAccess?.(tg)) ?? null;
-      if (access) return viaSecure(access);
+      if (access) return secureAgain(access);
       securedKeys.delete(tg.key);
     }
-    try { return await openVia(tg, null); } catch (e) {
+    try { const c = await openVia(tg, null); settled({ emptyUsers: false }); return c; } catch (e) {
       if (isUniqueError(e)) { if (busmon) throw withOpen(e, tg, { state: 'busmonitor' }); throw await explainUnique(tg, e); }
       if (e?.code !== 'status' || e.detail !== 'E_CONNECTION_TYPE') throw e;
       securedKeys.add(tg.key);
       if (udpOnly) throw new BusError('secureNeedsTcp');
       const access = (await secureAccess?.(tg)) ?? null;
-      if (access) return viaSecure(access);
+      if (access) return secureAgain(access);
       throw new BusError('secureNoAccess');
     }
   }
@@ -134,7 +150,6 @@ export function createTunnelLink({ busmon, T, createSocket, openTcp = openTcpSoc
     });
     socket.on('error', () => {});
     socket.on('message', (msg, rinfo) => onMessage(c, new Uint8Array(msg), rinfo));
-    if (access) socket.once('plain', () => logConn('unencrypted', c));
     if (tcp) socket.on('lost', (why) => { if (c.ready && !c.closing) { logConn('session-lost', c, { why }); drop(c, 'closed', 'session'); } });
     attach(c);
     const connectSentAt = Date.now();
@@ -199,5 +214,5 @@ export function createTunnelLink({ busmon, T, createSocket, openTcp = openTcpSoc
     return c.engine.send(out, { onStart: log ? () => logFrame(c, 'out', out) : undefined });
   }
 
-  return { open, send };
+  return { open, send, noteReset(key, { emptyUsers = false } = {}) { if (!key) return; resetKeys.set(key, { emptyUsers }); securedKeys.delete(key); } };
 }

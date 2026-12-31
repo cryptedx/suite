@@ -179,6 +179,7 @@ export function createController({ context, spec, lib, state, onChange = () => {
       if (!list.length) { warn(t('Keine geänderten Symbole zu übertragen.')); return false; }
       if (!(await ask(tn(list.length, 'Ein Symbol zum Gerät übertragen? Das Gerät startet danach neu.', '{n} Symbole zum Gerät übertragen? Das Gerät startet danach neu.'), { title: list.length === 1 ? t('Symbol hochladen') : t('Symbole hochladen') }))) return false;
       if ((await context.device.settle?.()) === false) return false;
+      if ((await context.serverTask.ready?.()) === false) return false;
       context.serverTask.start('symbols-write', { symbols: list.map((slot) => ({ slot, data: dataOf(slot).subarray(0, DATA_BYTES) })) });
       return true;
     }),

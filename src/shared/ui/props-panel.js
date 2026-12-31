@@ -2,13 +2,15 @@ import { fmt, dptLabel, atStandard, standardOf } from '../core/logic.js';
 import { activeParamRefs } from '../core/memory.js';
 import { snapshot, appTitle, deviceItem, productName } from '../device/state.js';
 import { realCount } from '../core/model.js';
-import { sizeText, valueText, checkboxChecked } from '../core/format.js';
+import { sizeText, valueText, checkboxChecked, singleLine } from '../core/format.js';
 import { textBytes, textFit, textWarning, charsetText, paramStored, zeroTerminated } from '../core/charset.js';
 import { deviceCharset } from './settings-view.js';
 import { effectiveCom, comRef, comName, comFunctionText } from '../core/com-settings.js';
 import { comKey } from '../core/group-addresses.js';
 import { dptFacts } from '../core/dpt-spec.js';
 import { linkedGas, linkedNames } from './ko-table.js';
+import { isSecretParam } from '../core/share-secrets.js';
+import { createSecretText } from './secret-field.js';
 import { el, $ } from './dom.js';
 import { createAccordion } from './accordion.js';
 import { assignNote } from './model-notes.js';
@@ -39,10 +41,11 @@ export const dptRows = (dpt) => {
 };
 export const dsec = (title, pairs) => { const dl = dlist(pairs); return dl.children.length ? el('section', 'details-section', {}, el('h3', '', { text: title }), dl) : null; };
 
-function displayOf(p, ty, v) {
+function displayOf(p, ty, v, onStatus) {
   if (ty?.kind === 'enum') { const e = ty.enums.find((x) => x.v === v); return e ? `${e.text} (${v})` : v; }
   if (ty?.kind === 'checkbox') return checkboxChecked(v) ? t('aktiv ({v})', { v }) : t('inaktiv ({v})', { v: v ?? '' });
   if (v === '' || v === undefined || v === null) return t('(leer)');
+  if (isSecretParam(p, ty)) return createSecretText(String(v), { label: singleLine(p.text ?? '').trim(), onStatus }).element;
   const text = valueText(ty, v, decSep()) + (p.suffix ? ' ' + p.suffix : '');
   return ty?.kind === 'time' && text !== String(v) ? `${text} (${v})` : text;
 }
@@ -75,7 +78,7 @@ export function createPropsPanel(ctx) {
       const max = ty.size ? Math.max(0, Math.floor(ty.size / 8) - (zeroTerminated(ctx.S.model) ? 1 : 0)) : null;
       const stored = paramStored(ctx.S.model, ref);
       const used = stored ? textBytes(ctx.S.values[ref], cs.charset).bytes : textFit(ctx.S.values[ref], max ?? undefined, cs.charset, { stored }).bytes;
-      const w = textWarning(ctx.S.values[ref], max ?? undefined, cs.charset, { t, label: charsetText(cs, t), stored });
+      const w = textWarning(ctx.S.values[ref], max ?? undefined, cs.charset, { t, label: charsetText(cs, t), stored, secret: isSecretParam(p, ty) });
       if (w) warning = el('span', 'details-warning', {}, el('span', 'ui-icon mdi mdi-alert', { 'aria-hidden': 'true' }), el('span', 'details-warning-text', { text: w }));
       text = stored ? [
         [t('Länge'), max !== null ? tn(max, '1 Byte', '{n} Byte') : null],
@@ -92,7 +95,7 @@ export function createPropsPanel(ctx) {
     const shown = fmt(ctx.S.model, ctx.S.values, p.text, p.tpr);
     return el('div', 'details', {},
       el('header', 'details-head', {}, el('h2', '', { text: shown.trim() ? shown : p.name }), el('div', 'muted', { text: 'Parameter' })),
-      dsec(t('Wert'), [[t('Aktuell'), displayOf(p, ty, ctx.S.values[ref])], [t('Warnung'), warning], [t('Prüfung'), invalid], [t('Standard'), displayOf(p, ty, standardOf(ctx.S.model, ctx.S.defaults, ref))], [t('Zugriff'), p.access]]),
+      dsec(t('Wert'), [[t('Aktuell'), displayOf(p, ty, ctx.S.values[ref], ctx.setStatus)], [t('Warnung'), warning], [t('Prüfung'), invalid], [t('Standard'), displayOf(p, ty, standardOf(ctx.S.model, ctx.S.defaults, ref), ctx.setStatus)], [t('Zugriff'), p.access]]),
       dsec(t('Typ'), [[t('Name'), ty?.name], [t('Art'), ty ? ty.kind + (ty.ui ? ' · ' + ty.ui : '') + (ty.kind === 'color' && ty.space ? ' · ' + ty.space : '') : null], [t('Größe'), ty?.size ? sizeText(ty.size) : null], ...text, [t('Bereich'), range], [t('Einheit'), p.suffix], [t('Muster'), ty?.pattern], [t('Werte'), enums]]),
       dsec(t('Kennungen'), [[t('Name'), p.name], ['ParameterRef', p.id], ['Parameter', p.pid], ['ParameterType', p.type]]),
     );

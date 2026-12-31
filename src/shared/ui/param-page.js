@@ -10,12 +10,17 @@ import { runEventHandler, runCalculations, validationsOf, validateStored, VALIDA
 import { adoptUpdates, sameValues } from '../core/calc/script-write.js';
 import { sourceOf } from '../device/source.js';
 import { patternError, typeMessage, textFit, textWarning, charsetText, paramStored, zeroTerminated, effectiveCharset } from '../core/charset.js';
+import { isSecretParam } from '../core/share-secrets.js';
+import { createSecretField, createSecretText } from './secret-field.js';
 import { el, $ } from './dom.js';
 import { createParamStand, sameNode } from './param-stand.js';
 import { highlightOn } from './highlight-layer.js';
 import { messageBox } from './dialog.js';
+import { openHiddenSwitches, switchStatesOf } from './hidden-switches-dialog.js';
+import { switchName } from '../device/hidden-switches.js';
+import { deviceTitle } from '../device/state.js';
 import { createParamOnline } from './param-online.js';
-import { createParamApply, createFocusTarget, createClickRescue, createEffectPrep, DEVICE_LOCKED, rejectionText } from './param-apply.js';
+import { createParamApply, createLinkAnswer, createFocusTarget, createClickRescue, createEffectPrep, DEVICE_LOCKED, inputLocked, rejectionText } from './param-apply.js';
 import { createParamPending } from './param-pending.js';
 import { createParamSessions } from './param-session.js';
 import { createDatePicker, dayText, dayMonthText } from './date-picker.js';
@@ -55,6 +60,8 @@ const putTitle = (e, text) => {
 };
 const putChecked = (e, on) => { if (e.hasAttribute('checked') !== on) e.toggleAttribute('checked', on); if (e.checked !== on) e.checked = on; };
 const UNKNOWN_TYPE = Object.freeze({ kind: 'unknown' });
+const isTyped = (e) => e.tagName === 'TEXTAREA' || (e.tagName === 'INPUT' && (e.type === 'text' || e.classList.contains('is-secret')));
+const outerOf = (ctrl) => ctrl.closest('.secret-field') ?? ctrl;
 const shownEl = (part) => { part?.enter?.(); return part?.el ?? null; };
 
 const cellTitle = (label) => (label ? String(label).split(/\r?\n/).map(keepSpaces).join('\n') : false);
@@ -88,15 +95,15 @@ export function createParamPage(ctx) {
     const fit = textFit(ctrl.value, max, cs.charset, { stored, zeroTerminate });
     const info = stored ? i18n.t('{used} von {max} Byte, {charset}', { used: fit.bytes, max: fit.max, charset: label })
       : i18n.t('{used} von {max} Zeichen', { used: fit.bytes, max: fit.max });
-    const warning = textWarning(ctrl.value, max, cs.charset, { t: i18n.t, label, stored, zeroTerminate });
+    const warning = textWarning(ctrl.value, max, cs.charset, { t: i18n.t, label, stored, zeroTerminate, secret: isSecretParam(st.model.params?.[ref], t) });
     ctrl.classList.toggle('is-warning', !!warning);
     putTitle(ctrl, !warning ? info : fit.overflow ? warning : `${warning}\n${info}`);
-    const box = ctrl.parentElement;
+    const box = outerOf(ctrl).parentElement;
     if (box) {
       let icon = box.querySelector(':scope > .param-warning');
       if (warning && !icon) {
         icon = el('span', 'ui-icon mdi mdi-alert param-warning', { role: 'img' });
-        ctrl.after(icon);
+        outerOf(ctrl).after(icon);
       }
       if (icon && !warning) icon.remove();
       else if (icon && icon.title !== warning) { icon.title = warning; icon.setAttribute('aria-label', warning); }
@@ -447,7 +454,7 @@ export function createParamPage(ctx) {
     const box = row.querySelector(':scope > .param-value');
     if (!box) return;
     row.classList.toggle('is-invalid', !!message);
-    const ctrl = box.querySelector(':scope > :is(.ui-input, .ui-select, .ui-updown, .ui-radio-group, .ui-checkbox, .ui-slider, .ui-color-rgbw, .ui-readonly)')
+    const ctrl = box.querySelector(':scope > :is(.ui-input, .ui-select, .ui-updown, .ui-radio-group, .ui-checkbox, .ui-slider, .ui-color-rgbw, .ui-readonly)') ?? box.querySelector(':scope > .secret-field > .ui-input')
       ?? box.querySelector(':scope > :not(.param-suffix, .param-icon, .param-warning, .param-invalid)');
     if (ctrl) {
       ctrl.classList.toggle('is-invalid', !!message);
@@ -464,7 +471,7 @@ export function createParamPage(ctx) {
     let icon = box.querySelector(':scope > .param-invalid');
     if (message && !icon) {
       icon = el('span', 'ui-icon mdi mdi-alert-circle param-invalid', { role: 'img' });
-      (ctrl ?? box.lastChild)?.after(icon);
+      (ctrl ? outerOf(ctrl) : box.lastChild)?.after(icon);
     }
     if (icon && !message) icon.remove();
     else if (icon) { icon.title = message; icon.setAttribute('aria-label', message); }
@@ -570,6 +577,21 @@ export function createParamPage(ctx) {
 
   const paramApply = createParamApply(ctx, { redrawOf, showValues, recalc, orphaned, rejectValue, rejectOverflow, paintValidity, validityKey, inputSeq });
 
+  function setHiddenSwitch(states, ref, v, knownLinks) {
+    const [st] = states;
+    const cross = states.length > 1;
+    const values = () => (cross ? states.map((s) => s.values) : null);
+    return paramApply.forParam({ st, ref, refs: states.map(() => ref), area: 'main', page: null, pageList: null, valuesNow: values, stateList: cross ? states : null, cross,
+      validated: validationsOf(st.model, ref).length > 0, label: () => switchName(st.model, st.values, ref), ctrl: () => null, knownLinks, ohneZeile: true }).set(v);
+  }
+  function openHidden(st, area = 'main') {
+    if (!st?.model || inputLocked(st)) return undefined;
+    const states = switchStatesOf(ctx, st, area);
+    if (!states.length) return undefined;
+    const g = ctx.linkGuard;
+    return openHiddenSwitches(states, { links: (s) => Object.fromEntries((g?.links(s) ?? []).map((x) => [x.com, x.gas])), nameOf: (s) => ctx.deviceName?.(s) || deviceTitle(s, i18n.t), describe: (s, list) => g.describe(s, list), set: setHiddenSwitch });
+  }
+
   const effectPrep = createEffectPrep((st) => st === ctx.S || !!ctx.tabs?.some((tb) => tb.state === st));
 
   function paramPart(item, inCell) {
@@ -610,8 +632,14 @@ export function createParamPage(ctx) {
     const field = { id, key: refs.join(' '), st: stR, states, ref, refs, mixed, input: null, unit: null, set, apply: a, show: () => {}, sync: () => true, settle };
     const side = { set: (v) => (mixed || stR.values[ref] !== v ? set(v) : undefined), locked: ro || locked };
     const asText = ro && t.kind !== 'picture' && t.kind !== 'none';
-    const ctrl = asText ? readOnlyEl(t, val, mixed) : controlFor(p, t, ref, id, val, ro || locked, set, mixed, vals, stR, field);
-    if (asText && ctrl) field.sync = (v) => { putText(ctrl, readOnlyText(t, v)); return true; };
+    const secret = isSecretParam(p, t);
+    const secretOpts = { label: singleLine(p.text ?? '').trim(), onStatus: (m, bad) => ctx.setStatus?.(m, bad) };
+    const hiddenText = asText && secret && !mixed && val !== '';
+    const ctrl = hiddenText ? createSecretText(readOnlyText(t, val), secretOpts).element : asText ? readOnlyEl(t, val, mixed) : controlFor(p, t, ref, id, val, ro || locked, set, mixed, vals, stR, field);
+    // Ein anderer Wert zeichnet die Zeile neu, sonst stünde er im Klartext da oder Auge und Kopierknopf hätten noch den alten
+    const drawnVal = val;
+    if (asText && secret) field.sync = (v) => v === drawnVal;
+    else if (asText && ctrl) field.sync = (v) => { putText(ctrl, readOnlyText(t, v)); return true; };
     const isTextCtrl = t.kind === 'text' && ctrl && /^(INPUT|TEXTAREA)$/.test(ctrl.tagName);
     if (isTextCtrl) ctrl.addEventListener('input', () => checkText(ctrl, t, ref, stR));
     const focusable = ctrl && (/^(INPUT|TEXTAREA)$/.test(ctrl.tagName) || ctrl.classList?.contains('ui-sel') ? ctrl : ctrl.querySelector?.('input, .ui-sel'));
@@ -647,12 +675,14 @@ export function createParamPage(ctx) {
     }
     const valueBox = el('div', 'param-value');
     if (inCell && item.icon) valueBox.append(ctx.iconEl(item.icon, 'param-icon'));
-    if (ctrl) valueBox.append(ctrl);
+    const secretInput = secret && !asText && focusable && isTyped(focusable) ? focusable : null;
+    if (ctrl) valueBox.append(ctrl === secretInput ? createSecretField(ctrl, secretOpts) : ctrl);
+    if (secretInput && ctrl !== secretInput) ctrl.prepend(createSecretField(secretInput, secretOpts));
     if (isTextCtrl) checkText(ctrl, t, ref);
     if (t.kind === 'time' && !(inCell && inTable)) valueBox.append(el('span', 'param-suffix param-suffix--format', { text: timeFormat(t, i18n.decSep()).suffix }));
     if (p.suffix) valueBox.append(el('span', 'param-suffix', { text: singleLine(p.suffix) }));
     wrap.append(valueBox);
-    const typeable = !ro && !locked && focusable && (focusable.tagName === 'TEXTAREA' || (focusable.tagName === 'INPUT' && focusable.type === 'text'));
+    const typeable = !ro && !locked && focusable && isTyped(focusable);
     if (typeable) { Object.assign(field, { input: focusable, unit: ctrl }); pending.attach(field, wrap); }
     if (validated) markInvalid(wrap, refs.map((r) => validityMessage(r)).find(Boolean) ?? '');
     paintRejected();
@@ -749,12 +779,16 @@ export function createParamPage(ctx) {
         const fail = (e) => { if (st === ctx.S) ctx.setStatus(i18n.t('Funktion „{name}“: {error}', { name: n.handler, error: e?.message ?? String(e) }), true); };
         const stale = (ran) => st.model !== ran.model || !sameValues(ran.base, st.values);
         const blocked = () => !!(st.readonly || st.busy || st.onlineRun);
-        const run = async () => {
+        const g = ctx.linkGuard;
+        const run = async ({ confirm = null, settle = null } = {}) => {
           for (let round = 1; round <= 3; round++) {
             const ran = { model: st.model, base: { ...st.values }, updates: [] };
+            const memo = {};
+            const links = confirm && { hidden: (values, branches) => g.hidden(st, values, ran.base, { branches, memo }), confirm: (hidden) => confirm(hidden) };
             const charset = (ctx.charsetOf ? ctx.charsetOf(st) : effectiveCharset(st.model)).charset;
-            Object.assign(ran, await runEventHandler(st.model, st.values, n, (r, nv) => ran.updates.push([r, nv]), activeParamRefs(st.model, st.values), { charset }));
-            if (!stale(ran)) return ran;
+            Object.assign(ran, await runEventHandler(st.model, st.values, n, (r, nv) => ran.updates.push([r, nv]), activeParamRefs(st.model, st.values), { charset, links }));
+            settle?.(ran);
+            if (ran.declined || !stale(ran)) return ran;
           }
           throw new Error(i18n.t(SCRIPT_STALE));
         };
@@ -774,17 +808,21 @@ export function createParamPage(ctx) {
           h?.end(job);
           return job.catch(fail);
         };
-        const g = ctx.linkGuard;
         const guarded = async () => {
-          let agreed = null;
+          const answer = createLinkAnswer(g, st);
+          const settle = (ran) => {
+            ran.hidden = ran.changed.length ? g.hidden(st, { ...ran.base, ...Object.fromEntries(ran.updates) }, ran.base) : [];
+            answer.settle(ran.hidden);
+          };
           for (let late = 0; ;) {
-            const ran = await run();
-            const hidden = ran.changed.length ? g.hidden(st, { ...st.values, ...Object.fromEntries(ran.updates) }) : [];
+            const ran = await run({ confirm: answer.confirm, settle });
+            if (ran.declined) return;
+            const { hidden } = ran;
             if (!hidden.length || blocked()) return plain(ran);
-            const key = JSON.stringify(hidden.map((k) => [k.com, k.gas]));
-            if (key !== agreed) {
-              if (!(await g.confirm([{ st, hidden }]))) return;
-              agreed = key;
+            if (!answer.covers(hidden)) {
+              if (answer.asked() && ++late < 3) { answer.reset(); continue; }
+              if (!(await answer.confirm(hidden))) return;
+              answer.settle(hidden);
               if (!blocked() && stale(ran)) continue;
             }
             try { return await g.commit(st, hidden, { label, jump: { kind: 'params', ref: ran.changed[0], area: areaB, ...(pageB && { paramPage: pageB }) } }, () => adopt(ran)); }
@@ -894,13 +932,13 @@ export function createParamPage(ctx) {
     const nth = twins().indexOf(a);
     let sel = null;
     try { sel = [a.selectionStart, a.selectionEnd, a.selectionDirection]; } catch { }
-    const textual = (a.tagName === 'INPUT' && a.type === 'text') || a.tagName === 'TEXTAREA';
+    const textual = isTyped(a);
     const typed = textual && !dropTyped && !pending.wasSent(a) && a.value !== pending.shown(a) ? { text: a.value, shown: pending.shown(a) } : null;
     return () => {
       const all = host.contains(a) ? [a] : twins();
       const n = all[nth] ?? all[0];
       if (!n || n.disabled || host.ownerDocument.activeElement === n) return;
-      if (typed && n.tagName === a.tagName && n.type === a.type && (pending.shown(n) === typed.shown || pending.holds(n))) n.value = typed.text;
+      if (typed && n.tagName === a.tagName && isTyped(n) && (pending.shown(n) === typed.shown || pending.holds(n))) n.value = typed.text;
       n.focus({ preventScroll: true });
       try { if (sel && sel[0] != null) n.setSelectionRange(sel[0], sel[1], sel[2] ?? undefined); } catch { }
     };
@@ -991,5 +1029,5 @@ export function createParamPage(ctx) {
     checkValidity();
   }
 
-  return { validityMessage, sideSetter, checkValidity, controlFor, paramEl, separatorEl, buttonEl, itemEl, blockEl, appendItems, recalc, refreshTexts, pageHelp, renderParamsContent, showValues, hasPending: pending.hasPending, commitPending: pending.commitPending, destroyParamPage: () => { for (const rows of Object.values(drawnRows)) rows.clear(); stand.destroy(); effectPrep.destroy(); pending.destroy(); focusTarget.destroy(); clickRescue.destroy(); } };
+  return { openHiddenSwitches: openHidden, validityMessage, sideSetter, checkValidity, controlFor, paramEl, separatorEl, buttonEl, itemEl, blockEl, appendItems, recalc, refreshTexts, pageHelp, renderParamsContent, showValues, hasPending: pending.hasPending, commitPending: pending.commitPending, destroyParamPage: () => { for (const rows of Object.values(drawnRows)) rows.clear(); stand.destroy(); effectPrep.destroy(); pending.destroy(); focusTarget.destroy(); clickRescue.destroy(); } };
 }

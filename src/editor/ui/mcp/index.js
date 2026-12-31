@@ -1,9 +1,10 @@
-// Der MCP-Tab: zeigt live, was über den MCP-Server läuft. Dazu die Punkte an den Reitern und die Statuszeile unten. Er sieht nur zu und springt nie von selbst irgendwohin.
+// Der MCP-Tab: zeigt live, was über den MCP-Server läuft. Dazu die Punkte an den Reitern und die Statuszeile unten. Er sieht nur zu und springt nie von selbst irgendwohin, außer das gewählte Projekt gibt es nicht mehr.
 import { el } from '../../../shared/ui/dom.js';
 import { t } from '../../../shared/ui/i18n.js';
+import { replaceUrl } from '../../../shared/ui/nav-control.js';
 import { viewHash } from '../../../shared/ui/routes.js';
 import { createSegmentSwitch } from '../../../shared/ui/segment-switch.js';
-import { createLiveState, fractionOf, lockedTab, shownProjects, toneOf } from './state.js';
+import { createLiveState, fractionOf, keepSelection, lockedTab, shownProjects, toneOf } from './state.js';
 import { phaseText, projectName, reasonOf, titleOf, whereOf } from './texts.js';
 import { createGlyphs } from './device-glyph.js';
 import { ASK_MS, createStage } from './stage.js';
@@ -56,6 +57,12 @@ export function createMcp(ctx) {
       loaded = true;
       if (names.some((id) => state.project(id)?.locked !== false)) view?.ticker.clear();
       for (const data of early) if (state.merge(data).gap && data.stale !== true) again = true;
+      const kept = keepSelection(state, { project, focus });
+      if (kept) {
+        const here = location.hash === hashOf(project, focus); // sonst ist schon jemand unterwegs woandershin
+        ({ project, focus } = kept);
+        if (here) replaceUrl(hashOf(project, focus));
+      }
       if (state.on !== wasOn) ctx.renderTabs();
       update();
     }, () => { failed += 1; if (failed <= RETRIES) setTimeout(refresh, RETRY_MS); }).finally(() => { loading = null; if (again) { again = false; refresh(); } });
@@ -69,7 +76,7 @@ export function createMcp(ctx) {
     if (type !== 'mcp') return;
     if (loading) early.push(data);
     const { gap, changes } = state.merge(data);
-    if (gap) refresh();
+    if (gap || changes.some((c) => c.entry.project && !state.project(c.entry.project))) refresh(); // oder ein Projekt, das der Tab noch nicht kennt
     if (changes.some((c) => c.entry.hidden)) view?.ticker.clear();
     if (shown() && !focused) view.ticker.push(changes.filter((c) => !project || c.entry.project === project).flatMap(tickerLines), calm.matches);
     update();
@@ -132,7 +139,7 @@ export function createMcp(ctx) {
     const hint = el('div', 'mcp-stage-hint', {}, hintText, unlock);
     const stageBox = el('section', 'mcp-stage', { 'aria-label': t('Leitstand') }, scroll, ticker.node, hint);
     const focusView = createFocus({ onBack: () => go(hashOf(project)), ticking: shown });
-    const log = createLog({ onDevice: openDevice });
+    const log = createLog({ onDevice: openDevice, guard: ctx.guard });
     const body = el('div', 'mcp-body', {}, stageBox, focusView.node, log.node);
     const settings = el('button', 'btn btn-primary', { type: 'button', text: t('Einstellungen öffnen') });
     settings.addEventListener('click', () => { location.hash = viewHash('settings', 'claude'); });
@@ -150,10 +157,10 @@ export function createMcp(ctx) {
     v.off.hidden = state.on;
     v.offText.textContent = loaded && !state.known ? t('Ob der MCP-Server eingeschaltet ist, ließ sich nicht lesen.') : loaded ? t('Der MCP-Server ist aus. Eingeschaltet zeigt dieser Tab live, was KI-Programme mit deinen Projekten tun.') : t('wird geladen …');
     v.settings.hidden = !loaded;
-    if (!state.on) { v.stage.stop(); return; }
+    if (!state.on) { v.stage.stop(); ctx.guard?.show('mcp', []); return; }
     const projects = shownProjects(state);
     const here = projects.filter((p) => !project || p.id === project);
-    const segments = [{ value: ALL, label: t('Alle Projekte') }, ...projects.map((p) => ({ value: p.id, label: projectName(p) })), ...(project && !here.length ? [{ value: project, label: projectName(state.project(project)) }] : [])];
+    const segments = [{ value: ALL, label: t('Alle Projekte') }, ...projects.map((p) => ({ value: p.id, label: projectName(p) })), ...(project && !here.length && state.project(project) ? [{ value: project, label: projectName(state.project(project)) }] : [])];
     const sign = JSON.stringify(segments);
     if (sign !== v.filterSign) { v.filterSign = sign; v.filter.update({ segments, value: project ?? ALL }); } else v.filter.update({ value: project ?? ALL });
 
@@ -183,7 +190,9 @@ export function createMcp(ctx) {
     // Verschwindet, was die Tastatur hielt, geht sie mit in die andere Ansicht
     if (held && turned !== focused) { if (focused) v.focusView.focusBack(); else v.stage.focusDevice(was.device); }
     lastFocus = focus;
-    v.log.show({ state, project });
+    const seen = here.filter((p) => p.open && !p.locked);
+    ctx.guard?.show('mcp', seen.map((p) => p.id));
+    v.log.show({ state, project, guarded: seen });
   }
 
   function update() {
@@ -196,7 +205,7 @@ export function createMcp(ctx) {
     paintBar(all);
     for (const d of document.querySelectorAll('.shell-tab .mcp-dot')) paintDot(d, state.on ? state.current(d.dataset.prj || null) : null);
     if (shown()) paintView(project ? state.current(project) : all);
-    else view?.stage.stop();
+    else { view?.stage.stop(); ctx.guard?.show('mcp', []); }
   }
 
   document.addEventListener('visibilitychange', update);

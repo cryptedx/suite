@@ -16,6 +16,8 @@ import { lockedRefs, textValues } from '../../src/editor/server/claude/secrets.j
 import { applyParams } from '../../src/editor/server/claude/device.js';
 import { createAccessStore } from '../../src/editor/server/claude/access.js';
 import { claudeAccessRoutes } from '../../src/editor/server/routes/claude-access.js';
+import { claudeLiveRoute } from '../../src/editor/server/routes/claude-live.js';
+import { NETWORK_HEADER } from '../../src/shared/server/access/gateway.js';
 import { createActions, STORE } from '../../src/editor/server/claude/actions.js';
 import { settleJournal } from '../../src/editor/server/store/projects/journal.js';
 import { ORPHAN_MS } from '../../src/editor/server/store/projects/edit-lock.js';
@@ -155,13 +157,13 @@ test('nur die festen Aktionen, keine Schlüssel', async () => {
   assert.ok(!STORE.some((k) => /key|secret|secure|password|bus|unlock|cert|monitor|program/i.test(k)), STORE.join());
   await abgelehnt('nichtGefunden', 'geraete', { projekt: 'gibt-es-nicht' });
   await abgelehnt('nichtGefunden', 'geraete', { projekt: '../x' });
-  assert.equal(WERKZEUGE.length, 29);
+  assert.equal(WERKZEUGE.length, 59);
 });
 
 test('lesen: Geräte, Parameter, Kommunikationsobjekte, Gruppenadressen', async () => {
   const { projekte } = await gut('projekte');
-  assert.deepEqual(projekte, [{ id: prj, name: 'Testprojekt', gesperrt: false, geoeffnet: true, recht: 'aendern', bus: 'aus', busZusaetzlich: [] }]);
-  assert.deepEqual((await gut('geraete')).eintraege, [{ id: dev, adresse: '1.1.5', name: 'Testgerät', beschreibung: 'vorhanden' }]);
+  assert.deepEqual(projekte, [{ id: prj, name: 'Testprojekt', gesperrt: false, geoeffnet: true, recht: 'aendern', bus: 'aus', busZusaetzlich: [], versteckteEinstellungen: false }]);
+  assert.deepEqual((await gut('geraete')).eintraege, [{ id: dev, adresse: '1.1.5', name: 'Testgerät', beschreibung: 'vorhanden', applikation: 'M-00FA_A-AF10-10-AF10' }]);
   const [modus] = await param('Betriebsart');
   assert.deepEqual([modus.wert, modus.anzeige, modus.aenderbar, modus.auswahl.length], ['2', 'Dimmen', true, 5]);
   const { eintraege } = await gut('kommunikationsobjekte', { geraet: '1.1.5' });
@@ -468,7 +470,7 @@ test('Gerät beschriften, in einen Raum setzen, Raum umbenennen', async () => {
   assert.equal((await gut('geraete', { suche: 'diele' })).eintraege[0].id, dev);
   await gut('zuruecknehmen');
   await gut('zuruecknehmen');
-  assert.deepEqual((await gut('geraete')).eintraege, [{ id: dev, adresse: '1.1.5', name: 'Testgerät', beschreibung: 'vorhanden' }]);
+  assert.deepEqual((await gut('geraete')).eintraege, [{ id: dev, adresse: '1.1.5', name: 'Testgerät', beschreibung: 'vorhanden', applikation: 'M-00FA_A-AF10-10-AF10' }]);
 });
 
 test('zurücknehmen nur, was über den MCP-Server kam', async () => {
@@ -550,21 +552,25 @@ test('Fenster: einmal nachladen, aber erst nach einer offenen Eingabe', async ()
   assert.deepEqual(rufe, [...Array(4).fill('wartet'), ['verlauf', 'p'], ['stand', 'p', { changed: { project: true, devices: [{ id: 'a' }, { id: 'b' }] } }]]);
 });
 
-const LESEN = [['geraete', {}], ['parameter', { geraet: '1.1.5' }], ['kommunikationsobjekte', { geraet: '1.1.5' }], ['gruppenadressen', {}], ['gruppen', {}], ['orte', {}], ['verlauf', {}]];
+const LESEN = [['geraete', {}], ['parameter', { geraet: '1.1.5' }], ['parameterMehrererGeraete', { suche: 'Betriebsart' }], ['kommunikationsobjekte', { geraet: '1.1.5' }], ['einstellungSuchen', { geraet: '1.1.5', suche: 'a' }], ['freieKanaele', { geraet: '1.1.5' }], ['gruppenadressen', {}], ['gruppen', {}], ['orte', {}], ['verlauf', {}]];
 const AENDERN = () => [['parameterSetzen', { geraet: dev, werte: [{ ref: 'x', wert: 1 }] }], ['verknuepfen', { geraet: dev, ko: 1, gruppenadresse: ga }], ['verknuepfungLoesen', { geraet: dev, ko: 1, gruppenadresse: ga }], ['zuruecknehmen', {}],
-  ['gruppenadressenAendern', { aenderungen: [{ gruppenadresse: ga, name: 'x' }] }], ['gruppenadresseAnlegen', { gruppe: '0/0', name: 'x' }], ['gruppenadresseLoeschen', { gruppenadresse: ga2 }], ['geraetBeschriften', { geraet: dev, name: 'x' }], ['ortUmbenennen', { ort: 'x', name: 'x' }]];
+  ['gruppenadressenAendern', { aenderungen: [{ gruppenadresse: ga, name: 'x' }] }], ['gruppenadresseAnlegen', { gruppe: '0/0', name: 'x' }], ['gruppenadresseLoeschen', { gruppenadresse: ga2 }], ['geraetBeschriften', { geraet: dev, name: 'x' }], ['ortUmbenennen', { ort: 'x', name: 'x' }], ['aenderungenZusammen', { schritte: [{ werkzeug: 'ort_umbenennen', angaben: { ort: 'x', name: 'x' } }] }]];
 
 test('Rechte: jede Stufe gegen jede Aktion, neue Projekte nur lesen', async () => {
   const neu = projects.createProject({ name: 'Neu' }).id;
   assert.equal((await einstellung('GET')).projects.find((x) => x.id === neu).right, 'lesen');
   await abgelehnt('nurLesen', 'zuruecknehmen', { projekt: neu });
+  const [{ ref, wert }] = await param('Stufe');
+  const lesen = [...LESEN, ['einblendenPlanen', { geraet: '1.1.5', ref }], ['parameterProbelauf', { geraet: '1.1.5', werte: [{ ref, wert: wert === '4' ? '5' : '4' }] }]];
+  const verlauf = JSON.stringify(await gut('verlauf'));
   try {
     await recht('lesen');
-    for (const [a, args] of LESEN) await gut(a, args);
+    for (const [a, args] of lesen) await gut(a, args);
+    assert.deepEqual([JSON.stringify(await gut('verlauf')), (await param('Stufe'))[0].wert], [verlauf, wert]);
     for (const [a, args] of AENDERN()) await abgelehnt('nurLesen', a, args);
     assert.equal((await gut('projekte')).projekte.find((x) => x.id === prj).recht, 'lesen');
     await recht('aus');
-    for (const [a, args] of [...LESEN, ...AENDERN()]) await abgelehnt('keinRecht', a, args);
+    for (const [a, args] of [...lesen, ...AENDERN()]) await abgelehnt('keinRecht', a, args);
     assert.equal((await gut('projekte')).projekte.some((x) => x.id === prj), false);
   } finally { await recht('aendern'); }
 });
@@ -641,6 +647,28 @@ test('außerhalb der Mac-App: kein Schalter, keine Projektliste', async () => {
   } finally { server.closeAllConnections(); server.close(); }
 });
 
+test('über den Netzwerkzugriff: weder Schalter noch Rechte noch Mitschrift', async () => {
+  const app = express();
+  app.use((req, res, next) => { req.t = (text) => text; next(); });
+  let geschaltet = 0;
+  const zugang = { read: async () => 'da', create: async () => { geschaltet += 1; }, remove: async () => { geschaltet += 1; return true; } };
+  const access = createAccessStore({ dataDir: t });
+  claudeAccessRoutes(app, { projects, access, claudeKey: zugang });
+  claudeLiveRoute(app, { projects, access, claudeKey: zugang, windowIn: () => null });
+  const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+  try {
+    const rufe = (pfad, netz, body) => fetch(`http://127.0.0.1:${server.address().port}/api/${pfad}`, { headers: { 'Content-Type': 'application/json', ...(netz && { [NETWORK_HEADER]: '1' }) }, ...(body && { method: 'PUT', body: JSON.stringify(body) }) });
+    const vorher = access.right(prj);
+    assert.deepEqual(await (await rufe('claude-access', true)).json(), { available: false, on: false, projects: [] });
+    assert.deepEqual(await (await rufe('claude-live', true)).json(), { on: false, entries: [], projects: [] });
+    assert.equal((await rufe('claude-access', true, { on: false })).status, 404);
+    assert.equal((await rufe(`claude-access/${prj}`, true, { right: 'aus' })).status, 404);
+    assert.deepEqual([geschaltet, access.right(prj)], [0, vorher]);
+    assert.equal((await (await rufe('claude-access', false)).json()).available, true);
+    assert.equal((await (await rufe('claude-live', false)).json()).on, true);
+  } finally { server.closeAllConnections(); server.close(); }
+});
+
 test('Schalter: kein zweiter Schlüssel, sofort aus, Fehler wird gemeldet, Schlüssel bleibt geheim', async () => {
   const alt = key;
   const r = await einstellung('PUT', '', { on: true });
@@ -695,7 +723,7 @@ test('MCP-Server: Werkzeuge, Aufruf, Fehler, ausgeschaltet', async () => {
   assert.ok(alle.findIndex((x) => x.id === 6) < alle.findIndex((x) => x.id === 9));
   assert.equal(alle.find((x) => x.id === 1).result.serverInfo.name, 'openknx-nightly');
   const werkzeuge = alle.find((x) => x.id === 2).result.tools;
-  assert.deepEqual(werkzeuge.filter((w) => !w.annotations.readOnlyHint).map((w) => w.name), ['parameter_setzen', 'verknuepfen', 'verknuepfung_loesen', 'gruppenadressen_aendern', 'gruppenadresse_anlegen', 'gruppenadresse_loeschen', 'geraet_beschriften', 'ort_umbenennen', 'zuruecknehmen', 'verbindung_waehlen', 'programmieren_starten', 'geraet_entladen', 'geraet_neustarten', 'telegramm_senden', 'auftrag_abbrechen']);
+  assert.deepEqual(werkzeuge.filter((w) => !w.annotations.readOnlyHint).map((w) => w.name), ['parameter_setzen', 'verknuepfen', 'verknuepfung_loesen', 'gruppenadressen_aendern', 'gruppenadresse_anlegen', 'gruppenadresse_loeschen', 'gruppe_anlegen', 'gruppenadresse_verschieben', 'geraet_beschriften', 'ort_umbenennen', 'ort_anlegen', 'ort_loeschen', 'bereich_anlegen', 'linie_anlegen', 'linie_umbenennen', 'linie_loeschen', 'geraet_loeschen', 'geraet_umadressieren', 'flags_setzen', 'geraet_einfuegen', 'geraet_kopieren', 'applikation_aktualisieren', 'aenderungen_zusammen', 'zuruecknehmen', 'im_verlauf_springen', 'verbindung_waehlen', 'programmieren_starten', 'geraete_programmieren_starten', 'geraet_entladen', 'geraet_neustarten', 'telegramm_senden', 'auftrag_abbrechen']);
   assert.ok(werkzeuge.every((w) => w.inputSchema.type === 'object' && !('aktion' in w)));
   const [erstes, zweites] = alle.filter((x) => x.id === 9);
   assert.equal(JSON.parse(erstes.result.content[0].text).eintraege[0].name, 'Testgerät');
@@ -781,7 +809,7 @@ test('gesperrtes Projekt: nur die Meldung', async () => {
   await fenster('POST', '/lock', {});
   assert.equal(projects.lockState(prj).locked, true);
   for (const [a, args] of [['geraete', {}], ['parameter', { geraet: dev }], ['verknuepfen', { geraet: dev, ko: 1, gruppenadresse: ga }], ['verlauf', {}], ['zuruecknehmen', {}]]) await abgelehnt('gesperrt', a, args);
-  assert.deepEqual((await gut('projekte')).projekte.filter((x) => x.id === prj), [{ id: prj, name: 'Testprojekt', gesperrt: true, geoeffnet: false, recht: 'aendern', bus: 'aus', busZusaetzlich: [] }]);
+  assert.deepEqual((await gut('projekte')).projekte.filter((x) => x.id === prj), [{ id: prj, name: 'Testprojekt', gesperrt: true, geoeffnet: false, recht: 'aendern', bus: 'aus', busZusaetzlich: [], versteckteEinstellungen: false }]);
   assert.equal(projects.lockState(prj).locked, true);
   // Auch einem gesperrten Projekt lässt sich das Recht entziehen
   assert.equal((await recht('aus')).projects[0].right, 'aus');

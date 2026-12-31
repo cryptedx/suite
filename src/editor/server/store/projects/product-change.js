@@ -297,6 +297,7 @@ export function createProductChange(ctx) {
           const places = batch.places();
           touch(prj, places);
           if (undoable) undo = putBack(prj, places);
+          ctx.productUndos?.push(putBack(prj, places));
           batch.commit();
         } catch (e) { batch.discard(); throw e; }
       }
@@ -386,6 +387,7 @@ export function createProductChange(ctx) {
           if (listMark(prj, readIndexShared(prj)) !== was) throw changedMeanwhile();
           for (const [name, data] of puts) batch.put(name, { data });
           touch(prj, batch.places());
+          ctx.productUndos?.push(putBack(prj, batch.places()));
           batch.commit();
         } catch (e) { batch.discard(); throw e; }
         if (productsPending(prj)) ctx.historyClear?.(prj, 'replaced');

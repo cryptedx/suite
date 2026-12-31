@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createOnlineCatalog, createOnlineCatalogRoutes, OC_PATHS } from '../../src/editor/core/online-catalog.js';
-import { assignDevices, bestOffer, catalogDevices, freeDownloads, knxOffer, openknxOffer, productSearchOffer, quotaAt, splitByQuota, stateOf } from '../../src/shared/core/catalog-updates.js';
+import { assignDevices, bestOffer, catalogDevices, devicesBehind, freeDownloads, knxOffer, openknxOffer, productSearchOffer, quotaAt, splitByQuota, stateOf } from '../../src/shared/core/catalog-updates.js';
 
 const MARKT = '4dd6bb84-0eb7-4121-8c5c-40b5a0570fb6';
 const eintrag = (maker, nr, version, order) => ({
@@ -72,15 +72,30 @@ const app = (nr, v, maker = '0001') => `M-${maker}_A-${nr}-${v}-ABCD`;
 
 test('Geräte gehören zur eigenen Version, sonst zur neueren; gibt es nur Älteres, fehlt das Produkt und zählt nur einmal', () => {
   const rows = [{ key: 'alt', appId: app('0010', '10'), order: 'A' }, { key: 'neu', appId: app('0010', '12'), order: 'A' }, { key: 'neuB', appId: app('0010', '12'), order: 'B' }];
-  const g = (address, appId, order = 'A') => ({ address, appId, order });
+  const g = (address, appId, order = 'A') => ({ id: `g${address}`, address, appId, order });
   const r = assignDevices(rows, [g('1.1.10', app('0010', '10')), g('1.1.9', app('0010', '10')), g('1.1.3', app('0010', '11'), 'B'), g('1.1.4', app('0010', '13')), g('1.1.5', app('0077', '10')), g('1.1.6', null)]);
   assert.deepEqual(Object.fromEntries(r.addresses), { alt: ['1.1.9', '1.1.10'], neuB: ['1.1.3'] });
   assert.deepEqual(r.missing.map((m) => [m.base, m.v, m.addresses]), [['M-0001_0010', 0x13, ['1.1.4']], ['M-0001_0077', 0x10, ['1.1.5']]]);
+  assert.deepEqual(r.missing.map((m) => m.devices.map((d) => [d.id, d.address])), [[['g1.1.4', '1.1.4']], [['g1.1.5', '1.1.5']]]);
+  assert.deepEqual(r.devicesByRow.get('alt').map((d) => d.id), ['g1.1.9', 'g1.1.10']);
+});
+
+test('Geräte mit älterer Version als im Katalog bleiben sichtbar, auch wenn die neue schon geladen ist', () => {
+  const g = (address, v) => ({ id: `g${address}`, address, appId: app('0010', v), order: 'A' });
+  const zeile = (v) => ({ key: v, appId: app('0010', v), order: 'A' });
+  const nurNeu = assignDevices([zeile('14')], [g('1.1.10', '12'), g('1.1.9', '10'), g('1.1.3', '14')]).devicesByRow;
+  const b = devicesBehind(nurNeu.get('14'), 0x14);
+  assert.deepEqual([b.devices.map((d) => d.address), b.versions, b.top], [['1.1.9', '1.1.10'], [0x10, 0x12], 0x14]);
+  const beide = assignDevices([zeile('10'), zeile('14')], [g('1.1.9', '10'), g('1.1.3', '14')]).devicesByRow;
+  assert.deepEqual(devicesBehind(beide.get('10'), 0x14).devices, [{ id: 'g1.1.9', address: '1.1.9', v: 0x10 }]);
+  assert.equal(devicesBehind(beide.get('14'), 0x14), null);
+  assert.equal(devicesBehind(undefined, 0x14), null);
 });
 
 test('Projektgeräte: Angaben aus Gerät und Produktdatei', () => {
   const entries = new Map([['p', { id: 'p', manufacturerId: 'M-0001', manufacturer: 'Muster', apps: [{ id: app('0010', '10'), name: 'Schalten', number: '16' }], items: [{ appId: app('0010', '10'), name: 'Aktor', medium: ['TP'], product: { orderNumber: 'A' } }] }]]);
-  const [d, ...rest] = catalogDevices([{ pid: 'p', appId: app('0010', '10'), address: '1.1.1', product: { orderNumber: 'A' } }, { address: '1.1.2' }], entries);
+  const [d, ...rest] = catalogDevices([{ id: 'a', pid: 'p', appId: app('0010', '10'), address: '1.1.1', name: 'Flur', product: { orderNumber: 'A' } }, { address: '1.1.2' }], entries);
+  assert.deepEqual([d.id, d.label], ['a', '1.1.1 Flur']);
   assert.deepEqual([d.manufacturer, d.maker, d.name, d.medium, d.appName, d.address, rest.length], ['Muster', 'M-0001', 'Aktor', 'TP', 'Schalten', '1.1.1', 0]);
 });
 

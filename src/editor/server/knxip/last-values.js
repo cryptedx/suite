@@ -1,7 +1,7 @@
 const WATCH_TTL_MS = 30000;
 const READ_TTL_MS = 5000;
 const isSecure = (t) => t?.apci === 0x3f1;
-export function createLastValues({ now = () => Date.now() } = {}) {
+export function createLastValues({ now = () => Date.now(), hide = (t) => t } = {}) {
   let selected = null;
   let counter = 0;
   const epoch = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -15,7 +15,8 @@ export function createLastValues({ now = () => Date.now() } = {}) {
   }
   const watched = new Map();
   const byProject = new Map();
-  function put(target, t, dir) {
+  function put(target, telegram, dir) {
+    const t = hide(telegram);
     let p = byProject.get(target);
     if (!p) byProject.set(target, p = { rev: 0, floor: 0, values: new Map() });
     p.values.set(t.dst, { data: [...t.data], small: !!t.small, service: t.service, src: t.src, time: new Date().toISOString(), dir: dir === 'out' ? 'out' : 'in', rev: ++counter });

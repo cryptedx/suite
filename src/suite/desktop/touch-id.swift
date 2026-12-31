@@ -1,6 +1,6 @@
 // Touch ID statt Projektpasswort. Den Schlüssel erzeugt der Sicherheitschip und gibt ihn nie heraus; benutzen lässt er sich nur
 // mit einem der jetzt hinterlegten Finger. Kommt ein Finger dazu oder geht einer weg, ist er ungültig.
-// Aufruf: touch-id available | seal | open, Eingaben als JSON über stdin, Ergebnis auf stdout. Nichts davon steht in der Prozessliste.
+// Aufruf: touch-id available | seal | open | confirm, Eingaben als JSON über stdin, Ergebnis auf stdout. Nichts davon steht in der Prozessliste.
 import CryptoKit
 import Foundation
 import LocalAuthentication
@@ -10,6 +10,10 @@ enum Ende: Int32, Error { case abgebrochen = 10, nichtNutzbar = 11, ungueltig = 
 
 struct Eintrag: Codable { let key, enc, box: Data }
 struct Verschliessen: Decodable { let project, password: String }
+struct Bestaetigen: Decodable {
+  let reason, cancel: String
+  let silent: Bool? // wie bei Oeffnen
+}
 struct Oeffnen: Decodable {
   let project, reason, cancel: String
   let entry: Eintrag
@@ -34,21 +38,41 @@ func verschliessen(_ e: Verschliessen) throws -> Data {
   return try JSONEncoder().encode(Eintrag(key: schluessel.dataRepresentation, enc: sender.encapsulatedKey, box: box))
 }
 
-func oeffnen(_ e: Oeffnen) throws -> Data {
+func fenster(_ grund: String, abbrechen: String, still: Bool?) -> LAContext {
   let kontext = LAContext()
-  kontext.localizedReason = e.reason
-  kontext.localizedCancelTitle = e.cancel
+  kontext.localizedReason = grund
+  kontext.localizedCancelTitle = abbrechen
   kontext.localizedFallbackTitle = "" // kein zweiter Knopf für das Mac-Passwort, das hier nichts öffnet
-  kontext.interactionNotAllowed = e.silent == true
+  kontext.interactionNotAllowed = still == true
+  return kontext
+}
+
+func ende(_ f: LAError) -> Ende {
+  switch f.code {
+  case .biometryNotAvailable, .biometryNotEnrolled, .biometryLockout, .biometryNotPaired, .biometryDisconnected, .passcodeNotSet, .notInteractive: return .nichtNutzbar
+  default: return .abgebrochen
+  }
+}
+
+// Nur ein Finger zählt, nie das Mac-Passwort oder die Uhr. Ohne ausdrückliches Ja endet das hier mit einem Fehler.
+func bestaetigen(_ e: Bestaetigen) throws {
+  let kontext = fenster(e.reason, abbrechen: e.cancel, still: e.silent)
+  let fertig = DispatchSemaphore(value: 0)
+  var ja = false
+  var fehler: Error?
+  kontext.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: e.reason) { ja = $0; fehler = $1; fertig.signal() }
+  fertig.wait()
+  guard ja else { throw (fehler as? LAError).map(ende) ?? Ende.abgebrochen }
+}
+
+func oeffnen(_ e: Oeffnen) throws -> Data {
+  let kontext = fenster(e.reason, abbrechen: e.cancel, still: e.silent)
   do {
     let schluessel = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: e.entry.key, authenticationContext: kontext)
     var empfaenger = try HPKE.Recipient(privateKey: schluessel, ciphersuite: verfahren, info: Data(e.project.utf8), encapsulatedKey: e.entry.enc)
     return try empfaenger.open(e.entry.box)
   } catch let f as LAError {
-    switch f.code {
-    case .biometryNotAvailable, .biometryNotEnrolled, .biometryLockout, .biometryNotPaired, .biometryDisconnected, .passcodeNotSet, .notInteractive: throw Ende.nichtNutzbar
-    default: throw Ende.abgebrochen
-    }
+    throw ende(f)
   } catch let f as NSError where f.domain == NSOSStatusErrorDomain && [Int(errSecUserCanceled), Int(errSecInteractionNotAllowed)].contains(f.code) {
     throw Ende.abgebrochen
   } catch {
@@ -64,12 +88,13 @@ func melde(_ fehler: Error) {
 }
 
 let befehl = CommandLine.arguments.dropFirst().first
-guard ["available", "seal", "open"].contains(befehl) else { exit(2) }
-alarm(befehl == "open" ? 60 : 5) // Ein vergessenes Fenster schließt sich, auch wenn die App schon weg ist. Alles andere hält den Passwortdialog nie lange auf.
+guard ["available", "seal", "open", "confirm"].contains(befehl) else { exit(2) }
+alarm(["open", "confirm"].contains(befehl) ? 60 : 5) // Ein vergessenes Fenster schließt sich, auch wenn die App schon weg ist. Alles andere hält den Passwortdialog nie lange auf.
 do {
   try nutzbar()
   if befehl == "seal" { FileHandle.standardOutput.write(try verschliessen(eingabe(Verschliessen.self))) }
   if befehl == "open" { FileHandle.standardOutput.write(try oeffnen(eingabe(Oeffnen.self))) }
+  if befehl == "confirm" { try bestaetigen(eingabe(Bestaetigen.self)) }
 } catch let e as Ende { exit(e.rawValue) } catch {
   melde(error)
   exit(1)

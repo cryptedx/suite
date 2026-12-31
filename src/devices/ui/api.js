@@ -3,6 +3,7 @@ import { createWriteTracker } from '../../shared/core/write-tracker.js';
 import { t } from '../../shared/ui/i18n.js';
 import { fileNameFromHeader } from '../../shared/core/download.js';
 import { createKeyringClient } from '../../shared/core/keyring-client.js';
+import { createConnectionsClient } from '../../shared/core/connections-client.js';
 import { createBusy } from '../../shared/core/busy.js';
 import { createUpdateClient } from '../../shared/core/update-client.js';
 import { pageIdentity } from '../../shared/platform/window-identity.js';
@@ -95,7 +96,7 @@ export async function readEvents(body, onEvent) {
   }
 }
 
-const BACKGROUND = /(?:^|\/)(?:events|diagnostics\/state|console\/(?:keys|line|check))(?:[?#]|$)/;
+const BACKGROUND = /(?:^|\/)(?:events|discovered\/search|diagnostics\/state|console\/(?:keys|line|check))(?:[?#]|$)/;
 
 const READ_POST = /(?:^|\/)(?:ping(?:\/all)?|busscan(?:\/cancel)?|files\/(?:list|version|exists|info)|serial\/ask|console\/(?:open|info)|local\/(?:roots|list|info)|flash\/esp-info)(?:[?#]|$)/;
 
@@ -154,13 +155,7 @@ export function createApi({ fetchImpl: rawFetchImpl = (...a) => fetch(...a), aut
     return { blob: await res.blob(), name: fileNameFromHeader(res.headers.get('Content-Disposition')) ?? fallback };
   }
   const keyring = createKeyringClient({ call: sharedCall, download: downloadFile });
-  const knxConnectionsApi = {
-    list: () => sharedCall('GET', 'diagnostics/connections'),
-    add: (fields) => sharedCall('POST', 'diagnostics/connections', fields),
-    update: (key, fields) => sharedCall('PUT', `diagnostics/connections/${enc(key)}`, fields),
-    remove: (key) => sharedCall('DELETE', `diagnostics/connections/${enc(key)}`),
-    tunnels: (fields) => sharedCall('POST', 'diagnostics/connections/tunnels', fields),
-  };
+  const knxConnectionsApi = createConnectionsClient(sharedCall);
   const addressCall = async (method, path, body) => {
     try { return await call(`${API}${path}`, method, body); } catch (e) {
       if (!(e instanceof ApiError)) throw e;
@@ -248,7 +243,7 @@ export function createApi({ fetchImpl: rawFetchImpl = (...a) => fetch(...a), aut
       get active() { return auth.active; },
       header: () => auth.header(),
     },
-    busy, windowId: () => identity.windowId, discovered: () => get(`${API}discovered`), about: () => get(`${API}about`), update, openEvents,
+    busy, windowId: () => identity.windowId, discovered: () => get(`${API}discovered`), searchDevices: () => call(`${API}discovered/search`, 'POST', {}), about: () => get(`${API}about`), update, openEvents,
     managed: () => get(`${API}managed`),
     projects: () => get(`${API}projects`),
     selectProject: (id, password) => call(`${API}projects/select`, 'POST', { id, ...(password === undefined ? {} : { password }) }),
@@ -326,6 +321,8 @@ export function createApi({ fetchImpl: rawFetchImpl = (...a) => fetch(...a), aut
     consoleOpen: (path) => call(`${API}console/open`, 'POST', { path }),
     consoleKeys: (id, data) => call(`${API}console/keys`, 'POST', { id, data }),
     consoleOpenNet: (device) => call(`${API}console/open`, 'POST', { device }),
+    loaderStart: (device, { signal } = {}) => call(`${API}loader/start`, 'POST', { device }, { signal }),
+    loaderStop: (device, { signal } = {}) => call(`${API}loader/stop`, 'POST', { device }, { signal }),
     consoleInfo: (device) => call(`${API}console/info`, 'POST', { device }),
     consoleLine: (id, line) => call(`${API}console/line`, 'POST', { id, line }),
     consoleCheck: (device) => call(`${API}console/check`, 'POST', { device }),

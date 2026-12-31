@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { attachTouchId, createHelper, createTouchId, fromEditor, unlockVia } from '../../src/suite/desktop/touch-id.mjs';
+import { attachTouchId, createHelper, createTouchId, fromEditor, spaceWatcher, unlockVia } from '../../src/suite/desktop/touch-id.mjs';
 import { exposeTouchId, TOUCH_ID_CHANNEL } from '../../src/shared/desktop-kit/touch-id-bridge.mjs';
 import { askOnReturn, noteSelfLocked, touchIdFor, touchIdForChange } from '../../src/shared/ui/touch-id.js';
 import { APP_NAME } from '../../src/suite/desktop/launch.mjs';
@@ -38,12 +38,14 @@ else process.stdout.write(Buffer.from(e.entry.box, 'base64'));
 }
 const code = (c) => fs.writeFileSync(path.join(t, 'code'), String(c));
 const eingaben = () => fs.readFileSync(path.join(t, 'eingaben'), 'utf8').trim().split('\n').map((z) => JSON.parse(z));
-function aufbau({ antwort = { state: 'ok' }, helfer = ersatz() } = {}) {
+const offene = () => (fs.existsSync(path.join(t, 'eingaben')) ? eingaben() : []).filter((e) => e.cmd === 'open').length;
+const bis = async (f) => { for (const ende = Date.now() + 5000; !f();) { assert.ok(Date.now() < ende, 'kommt nicht'); await new Promise((r) => { setTimeout(r, 20); }); } };
+function aufbau({ antwort = { state: 'ok' }, helfer = ersatz(), watchSpace } = {}) {
   const file = path.join(t, 'suite', 'desktop', 'touch-id.json');
   const entsperrt = [];
   const log = [];
   const helper = createHelper(helfer, (z) => log.push(z));
-  const touchId = createTouchId({ helper, file, unlockProject: async (prj, passwort) => { entsperrt.push([prj, passwort]); return antwort; } });
+  const touchId = createTouchId({ helper, file, unlockProject: async (prj, passwort) => { entsperrt.push([prj, passwort]); return antwort; }, watchSpace });
   return { file, entsperrt, log, helper, touchId };
 }
 
@@ -57,7 +59,7 @@ test('merken, mit dem Finger entsperren, vergessen', async () => {
   assert.deepEqual(await touchId.unlock(PRJ, HAUS), { state: 'ok' });
   assert.deepEqual(entsperrt, [[PRJ, PASSWORT]]);
   const { args, reason, cancel, project } = eingaben().at(-1);
-  assert.deepEqual({ args, reason, cancel, project }, { args: [], reason: 'das Projekt „Haus“ zu öffnen', cancel: 'Passwort eingeben', project: PRJ });
+  assert.deepEqual({ args, reason, cancel, project }, { args: [], reason: 'das Projekt „Haus“ öffnen', cancel: 'Passwort eingeben', project: PRJ });
   await touchId.unlock(PRJ, { name: 'Haus', lang: 'en' });
   assert.equal(eingaben().at(-1).reason, 'open the project "Haus"');
   assert.equal(await touchId.remember(PRJ, null), true);
@@ -96,11 +98,79 @@ test('nur ein Fenster zugleich, und beim Beenden der App geht es zu', async () =
   code('haengt');
   const erstes = touchId.unlock(PRJ, HAUS);
   assert.deepEqual(await touchId.unlock(PRJ, HAUS), { state: 'cancelled' });
-  while (!eingaben().some((e) => e.cmd === 'open')) await new Promise((r) => { setTimeout(r, 20); });
+  await bis(offene);
   helper.stop();
   assert.deepEqual(await erstes, { state: 'cancelled' });
   code('');
   assert.deepEqual(await touchId.state(PRJ), { available: true, stored: true });
+});
+
+
+test('„Passwort eingeben“ schließt das Fenster von macOS sofort, aber nur das dieses Projekts', async () => {
+  const { touchId, entsperrt, log } = aufbau();
+  await touchId.remember(PRJ, PASSWORT);
+  touchId.cancel(PRJ); // nichts offen
+  code('haengt');
+  let fertig = false;
+  const lauf = touchId.unlock(PRJ, HAUS).finally(() => { fertig = true; });
+  await bis(offene);
+  touchId.cancel('projekt-2');
+  await new Promise((r) => { setTimeout(r, 100); });
+  assert.equal(fertig, false);
+  touchId.cancel(PRJ);
+  assert.deepEqual(await lauf, { state: 'cancelled' });
+  assert.deepEqual(log, []); // gewollt, kein Fehler
+  code('');
+  assert.deepEqual(await touchId.unlock(PRJ, HAUS), { state: 'ok' });
+  assert.equal(entsperrt.length, 1);
+});
+
+test('wechselt der Schreibtisch, geht das Fenster von macOS dort neu auf', async () => {
+  let gewechselt = null;
+  let beobachtet = 0;
+  const { touchId, entsperrt } = aufbau({ watchSpace: (fn) => { gewechselt = fn; beobachtet++; return () => { beobachtet--; }; } });
+  await touchId.remember(PRJ, PASSWORT);
+  code('haengt');
+  const lauf = touchId.unlock(PRJ, HAUS);
+  await bis(offene);
+  gewechselt();
+  await bis(() => offene() === 2);
+  code('');
+  gewechselt();
+  assert.deepEqual(await lauf, { state: 'ok' });
+  assert.deepEqual([offene(), entsperrt.length, beobachtet], [3, 1, 0]);
+
+  code('haengt'); // nach einem Wechsel zählt der Abbruch weiter
+  const zweiter = touchId.unlock(PRJ, HAUS);
+  await bis(() => offene() === 4);
+  gewechselt();
+  touchId.cancel(PRJ);
+  assert.deepEqual(await zweiter, { state: 'cancelled' });
+  assert.deepEqual([offene(), beobachtet], [4, 0]);
+});
+
+test('lässt sich der Schreibtisch nicht beobachten, geht Touch ID trotzdem, auch beim nächsten Mal', async () => {
+  const { touchId } = aufbau({ watchSpace: () => { throw new Error('macOS will nicht'); } });
+  await touchId.remember(PRJ, PASSWORT);
+  for (let i = 0; i < 2; i++) assert.deepEqual(await touchId.unlock(PRJ, HAUS), { state: 'ok' });
+});
+
+test('Schreibtischwechsel: erst wenn er vorbei ist, und nur, wenn der Editor dann vorn ist', async () => {
+  let melden = null;
+  const ab = [];
+  const systemPreferences = { subscribeWorkspaceNotification: (name, fn) => { assert.equal(name, 'NSWorkspaceActiveSpaceDidChangeNotification'); melden = fn; return 7; }, unsubscribeWorkspaceNotification: (id) => ab.push(id) };
+  let vorn = false;
+  let rufe = 0;
+  const ende = spaceWatcher({ systemPreferences, focused: () => vorn, settleMs: 40 })(() => { rufe++; });
+  const pause = () => new Promise((r) => { setTimeout(r, 90); });
+  melden(); await pause();
+  assert.equal(rufe, 0);
+  melden(); vorn = true; melden();
+  assert.equal(rufe, 0);
+  await pause();
+  assert.equal(rufe, 1); // zwei schnelle Wechsel, ein neues Fenster
+  melden(); ende(); await pause();
+  assert.deepEqual([rufe, ab], [1, [7]]);
 });
 
 test('ohne Helfer (offizieller Bau) bleibt es beim Passwort', async () => {
@@ -156,15 +226,31 @@ test('Anschluss an Electron: fremde Rufe prallen ab, und mit dem Editor geht das
     let ruf = null;
     const sender = new EventEmitter();
     const von = (url) => ({ sender, senderFrame: { url, parent: null } });
-    attachTouchId({ app: new EventEmitter(), ipcMain: { handle: (kanal, fn) => { assert.equal(kanal, TOUCH_ID_CHANNEL); ruf = fn; } }, dir: t, origin: 'http://127.0.0.1:1', password: 'x', log: () => {} });
+    let wechsel = null;
+    let schliessen = false;
+    const systemPreferences = { subscribeWorkspaceNotification: (_, fn) => { wechsel = fn; return 1; }, unsubscribeWorkspaceNotification: () => {} };
+    attachTouchId({ app: new EventEmitter(), systemPreferences, focused: () => { if (schliessen) queueMicrotask(() => sender.emit('destroyed')); return true; }, ipcMain: { handle: (kanal, fn) => { assert.equal(kanal, TOUCH_ID_CHANNEL); ruf = fn; } }, dir: t, origin: 'http://127.0.0.1:1', password: 'x', log: () => {} });
     const editor = von('http://127.0.0.1:1/editor/#/prj');
     for (const [e, aktion, id] of [[editor, 'constructor', PRJ], [editor, '__proto__', PRJ], [editor, 'state', '../x'], [editor, 'state', null], [von('http://127.0.0.1:1/devices/'), 'state', PRJ]]) await assert.rejects(ruf(e, aktion, id), /nicht erlaubt/);
     assert.equal(await ruf(editor, 'remember', PRJ, PASSWORT), true);
     code('haengt');
     const fenster = ruf(editor, 'unlock', PRJ, HAUS);
-    while (!eingaben().some((x) => x.cmd === 'open')) await new Promise((r) => { setTimeout(r, 20); });
-    sender.emit('destroyed');
+    await bis(offene);
+    assert.equal(await ruf(editor, 'cancel', PRJ), undefined);
     assert.deepEqual(await fenster, { state: 'cancelled' });
+    const zweites = ruf(editor, 'unlock', PRJ, HAUS);
+    await bis(() => offene() === 2);
+    sender.emit('destroyed');
+    assert.deepEqual(await zweites, { state: 'cancelled' });
+    const drittes = ruf(editor, 'unlock', PRJ, HAUS); // Editor zu, während das Fenster gerade umzieht
+    await bis(() => offene() === 3);
+    schliessen = true;
+    wechsel();
+    let fertig = false;
+    drittes.then(() => { fertig = true; });
+    await bis(() => fertig || offene() > 3);
+    await ruf(editor, 'cancel', PRJ);
+    assert.deepEqual([offene(), await drittes], [3, { state: 'cancelled' }]);
     assert.equal(sender.listenerCount('destroyed'), 0);
   } finally { Object.defineProperty(process, 'platform', system); delete process.resourcesPath; }
 });
@@ -175,14 +261,17 @@ test('die Brücke gibt es nur auf dem Mac und sie reicht nur durch', async () =>
   exposeTouchId(electron, 'linux'); assert.equal(da, null);
   exposeTouchId(electron, 'darwin'); assert.equal(da.name, 'openknxTouchId');
   assert.deepEqual(await da.api.unlock(PRJ, HAUS), [TOUCH_ID_CHANNEL, 'unlock', PRJ, HAUS]);
+  assert.deepEqual(await da.api.cancel(PRJ), [TOUCH_ID_CHANNEL, 'cancel', PRJ, undefined]);
 });
 
 // Oberfläche: Was fragt der Dialog, und was wird danach gemerkt?
 function seite({ available = true, stored = true, antworten = [], merkt = true } = {}) {
   const rufe = [];
+  let abbruch = null;
   globalThis.openknxTouchId = {
     state: async () => ({ available, stored }),
-    unlock: async (_prj, wer) => { assert.deepEqual(wer, HAUS); rufe.push('finger'); const a = antworten.shift() ?? { state: 'ok' }; if (a instanceof Error) throw a; return a; },
+    unlock: async (_prj, wer) => { assert.deepEqual(wer, HAUS); rufe.push('finger'); const a = antworten.shift() ?? { state: 'ok' }; if (a === 'wartet') return new Promise((zu) => { abbruch = zu; }); if (a instanceof Error) throw a; return a; },
+    cancel: async () => { rufe.push('abgebrochen'); abbruch?.({ state: 'cancelled' }); },
     remember: async (_prj, passwort) => { rufe.push(passwort === null ? 'vergessen' : `merken ${passwort}`); if (merkt instanceof Error) throw merkt; return merkt; },
   };
   return rufe;
@@ -190,17 +279,22 @@ function seite({ available = true, stored = true, antworten = [], merkt = true }
 // Statt des Nutzers: Jeder Dialog bekommt die nächste Eingabe, danach wird abgebrochen
 function nutzer(...eingabe) {
   const dialoge = [];
-  return { dialoge, askForm: async (opts) => { dialoge.push(opts); return eingabe.shift() ?? null; } };
+  const decken = []; // Dialoge, die nur dastehen, bis Touch ID entschieden hat
+  return { dialoge, decken, askForm: async (opts) => {
+    if (opts.extraWhen) { decken.push(opts); await opts.extraWhen; return { extra: true }; }
+    dialoge.push(opts); return eingabe.shift() ?? null;
+  } };
 }
 const offen = { focused: () => true, page: new EventTarget() };
 const prj = { id: PRJ, name: 'Haus' };
 const dialog = { fields: [{ key: 'password' }], note: 'wie bisher', error: '' };
 
-test('eingerichtet: Der Finger öffnet ohne Dialog, nach einem Abbruch hilft der Knopf', async () => {
+test('eingerichtet: Der Finger öffnet ohne Passwortfeld, nach einem Abbruch hilft der Knopf', async () => {
   let rufe = seite();
-  let { dialoge, askForm } = nutzer();
-  assert.equal(await (await touchIdFor(prj, offen)).ask(askForm, dialog), true);
+  let { dialoge, decken, askForm } = nutzer();
+  assert.equal(await (await touchIdFor(prj, offen)).ask(askForm, { ...dialog, title: 'Projekt öffnen' }), true);
   assert.deepEqual([rufe, dialoge], [['finger'], []]);
+  assert.deepEqual(decken.map((d) => [d.title, d.note, d.fields]), [['Projekt „Haus“ ist gesperrt', 'Touch ID wartet auf den Finger.', []]]);
 
   rufe = seite({ antworten: [{ state: 'cancelled' }] });
   ({ dialoge, askForm } = nutzer({ password: '', touchId: true, extra: true }));
@@ -252,13 +346,66 @@ test('niemand da: Bis zur Rückkehr steht dort nur die Sperre ohne Passwortfeld,
     const feld = Object.defineProperty(regung('focus'), 'target', { value: {} }); // der Dialog setzt den Cursor ins Passwortfeld
     for (const e of [feld, regung('pointermove', { movementX: 0, movementY: 0 }), regung('keydown', { key: 'Escape' }), regung('keydown', { key: 'Meta', metaKey: true })]) page.dispatchEvent(e);
     await kurz();
-    assert.deepEqual([rufe, dialoge.length, dialoge[0].fields, dialoge[0].note], [[], 1, [], grund === 'gesperrt' ? 'nach 15 Minuten' : ''], grund);
+    assert.deepEqual([rufe, dialoge.length, dialoge[0].fields, dialoge[0].note], [[], 1, [], (grund === 'gesperrt' ? 'nach 15 Minuten ' : '') + 'Touch ID wartet auf den Finger.'], grund);
     vorn = true;
     page.dispatchEvent(zurueck);
     assert.equal(await ergebnis, true);
     assert.deepEqual([rufe, dialoge.length], [['finger'], 1]);
     assert.equal(await (await touchIdFor(prj, wo)).ask(nutzer().askForm, dialog), true); // danach wieder ohne Dialog
   }
+});
+
+test('solange Touch ID wartet, steht ein Dialog da, und „Passwort eingeben“ führt sofort zum Passwortfeld', async () => {
+  for (const [wo, start] of [[offen, () => {}], [{ page: new EventTarget(), focused: () => true }, (w) => w.page.dispatchEvent(regung('focus'))]]) {
+    const rufe = seite({ antworten: ['wartet'] });
+    if (wo !== offen) noteSelfLocked(PRJ, '', wo);
+    const dialoge = [];
+    const klicks = [];
+    const askForm = (opts) => new Promise((zu) => { dialoge.push(opts); klicks.push(zu); });
+    const ergebnis = (await touchIdFor(prj, wo)).ask(askForm, dialog);
+    start(wo);
+    await kurz();
+    assert.deepEqual([rufe, dialoge.length, dialoge[0].fields, dialoge[0].okLabel], [['finger'], 1, [], 'Passwort eingeben']);
+    klicks[0]({});
+    await kurz();
+    assert.deepEqual([rufe, dialoge.length, dialoge[1].fields[0].key], [['finger', 'abgebrochen'], 2, 'password']);
+    klicks[1](null);
+    assert.equal(await ergebnis, null);
+  }
+});
+
+test('neben dem Fenster von macOS stehen keine Knöpfe; erst wer in die Suite klickt oder tippt, bekommt sie', async () => {
+  for (const vorher of ['da', 'weg']) {
+    seite({ antworten: ['wartet'] });
+    const page = new EventTarget();
+    const wo = { page, focused: () => true, graceMs: 300 };
+    const pause = (ms) => new Promise((x) => { setTimeout(x, ms); });
+    if (vorher === 'weg') noteSelfLocked(PRJ, '', wo);
+    const { dialoge, askForm } = wartend();
+    const ergebnis = (await touchIdFor(prj, wo)).ask(askForm, dialog);
+    let knoepfe = false;
+    dialoge[0].quietUntil.then(() => { knoepfe = true; });
+    const tu = async (...e) => { for (const x of e) page.dispatchEvent(x); await kurz(); return knoepfe; };
+    if (vorher === 'weg') { await pause(350); assert.equal(await tu(regung('pointerdown')), false); page.dispatchEvent(regung('focus')); }
+    // Womit er zurückkommt, zählt nicht: Das Fenster von macOS geht gerade erst auf
+    await pause(30);
+    assert.equal(await tu(regung('keydown', { key: 'a' }), regung('pointerdown')), false);
+    await pause(350);
+    // Bewegt sich die Maus oder holt der Umzug auf einen anderen Schreibtisch die Suite kurz nach vorn, bleibt es still
+    assert.equal(await tu(regung('focus'), regung('pointermove', { movementX: 1 }), regung('keydown', { key: 'Meta', metaKey: true })), false);
+    assert.equal(await tu(vorher === 'da' ? regung('pointerdown') : regung('keydown', { key: 'a' })), true);
+    await globalThis.openknxTouchId.cancel();
+    await bis(() => dialoge.length === 2);
+    assert.equal(dialoge[1].quietUntil, undefined); // das Passwortfeld hat seine Knöpfe immer
+  }
+});
+
+test('„Abbrechen“ schließt auch das Fenster von macOS; war der Finger schneller, ist das Projekt offen', async () => {
+  let rufe = seite({ antworten: ['wartet'] });
+  assert.equal(await (await touchIdFor(prj, offen)).ask(async () => null, dialog), null);
+  assert.deepEqual(rufe, ['finger', 'abgebrochen']);
+  rufe = seite();
+  assert.equal(await (await touchIdFor(prj, offen)).ask(async () => null, dialog), true);
 });
 
 test('von selbst nur einmal: Nach einem Abbruch bleibt der Dialog stehen', async () => {
@@ -295,8 +442,8 @@ test('von selbst nur einmal: Nach einem Abbruch bleibt der Dialog stehen', async
   assert.deepEqual([ohne, d[0].extraWhen], [[], undefined]);
 });
 
-test('Sperre im Dialog: abgebrochen kommt kein Finger mehr nach, und die Eingabetaste zeigt nicht beides zugleich', async () => {
-  let rufe = seite();
+test('Sperre im Dialog: abgebrochen kommt kein Finger mehr nach', async () => {
+  const rufe = seite();
   const page = new EventTarget();
   const wo = { page, focused: () => true };
   noteSelfLocked(PRJ, '', wo);
@@ -307,13 +454,6 @@ test('Sperre im Dialog: abgebrochen kommt kein Finger mehr nach, und die Eingabe
   page.dispatchEvent(regung('focus'));
   await kurz();
   assert.deepEqual(rufe, []);
-
-  rufe = seite();
-  noteSelfLocked(PRJ, '', wo);
-  const dialoge = [];
-  const taste = async (opts) => { dialoge.push(opts); page.dispatchEvent(regung('keydown', { key: 'Enter' })); return {}; };
-  assert.equal(await (await touchIdFor(prj, wo)).ask(taste, dialog), true);
-  assert.deepEqual([rufe, dialoge.length], [['finger'], 1]);
 });
 
 test('beim Sperren lag etwas anderes vorn: Bei der Rückkehr wird einmal gefragt, nach dem zuletzt gezeigten Projekt', async () => {
@@ -400,7 +540,7 @@ test('ein Fehler beim Merken wirft nie, und ohne Brücke ist alles wie bisher', 
 // Nach einem Merge von OpenKNX: Fehlt einer dieser Anschlüsse, ginge Touch ID sonst still verloren.
 test('die Anschlüsse in den Dateien von OpenKNX sind noch da', () => {
   for (const [datei, ...stellen] of [
-    ['suite/desktop/main.js', 'attachTouchId({'], ['shared/desktop-kit/theme-preload.mjs', 'exposeTouchId({'], ['shared/ui/form-dialog.js', "extraBtn?.addEventListener('click', extra);", 'extraWhen?.then(extra);', 'choiceButtons?.[0] ?? ok;'],
+    ['suite/desktop/main.js', 'attachTouchId({ app, ipcMain, systemPreferences, focused: () => !!manager.get(\'editor\')?.isFocused()'], ['shared/desktop-kit/theme-preload.mjs', 'exposeTouchId({'], ['shared/ui/form-dialog.js', "extraBtn?.addEventListener('click', extra);", 'extraWhen?.then(extra);', 'if (quietUntil) {', 'choiceButtons?.[0] ?? ok;'],
     ['shared/ui/project-open.js', 'if (!here && isLoaded(id)) { noteSelfLocked(id, why); askIfLeft(id); }', 'askIfLeft(id, !force)', 'P.unlockedLeft?.has(id)', 'touchIdStored(id)'], ['shared/ui/project-manage.js', 'forgetTouchId(id);'], ['shared/ui/project-shell.js', 'P.unlockedLeft ??= new Set()'],
     ['shared/ui/project-transfer.js', 'touch.ask(askForm', 'touch.settle(v)', 'touchIdForChange(prj.id, mode)', 'touchOk = await touch.settle(v.next)'],
   ]) {

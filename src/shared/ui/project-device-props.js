@@ -1,3 +1,4 @@
+import { guardPanel } from './guard-panel.js';
 import { etsVersion } from '../core/format.js';
 import { couplerOf, filterTable } from '../core/filter-table.js';
 import { createFilterTableView } from './filter-table-view.js';
@@ -206,7 +207,7 @@ export function createProjectDeviceProps(sh) {
     const changed = [dv.modified ?? dv.created, st?.changedAt].filter(Boolean).sort().pop();
     const std = dv.product?.text ?? '';
     const own = dv.name && dv.name !== std ? dv.name : '';
-    return sh.renderSettings(lockForProgram(d, dv, [
+    const form = sh.renderSettings(lockForProgram(d, dv, [
       { key: 'name', label: t('Name'), kind: 'text', value: own, placeholder: std || undefined, editDefault: true, readonly: RO, onClear: !RO && own && std ? () => patchDevice(d, dv.id, 'name', '') : undefined },
       addressField(d, dv),
       { key: 'description', label: t('Beschreibung'), kind: 'textarea', value: dv.description ?? '' },
@@ -241,13 +242,19 @@ export function createProjectDeviceProps(sh) {
       if (!nm) { renderWindow(d); ctx.renderProps(); return null; }
       return patchDevice(d, dv.id, 'name', nm);
     });
+    // Beim Sicherheitsmodul selbst: derselbe Stand und Knopf wie in der Leiste
+    P.guardView?.destroy();
+    P.guardView = ctx.guard ? guardPanel(ctx.guard, d.id, { dev: dv.id }) : null;
+    if (P.guardView) form.prepend(P.guardView.node);
+    return form;
   }
 
   const liveIp = { devices: [], at: 0, busy: false, target: undefined };
   function liveIpOf(dv) {
     const ser = String(dv.serialNumber ?? '').toUpperCase();
     const norm = (x) => String(x ?? '').replace(':', '').toUpperCase();
-    const hit = liveIp.devices.find((x) => ser && norm(x.serial) === ser) ?? (dv.address ? liveIp.devices.find((x) => x.individualAddress === dv.address) : null);
+    const preferCard = (list) => list.find((x) => x.found?.some((a) => a !== 'unicast')) ?? list[0];
+    const hit = preferCard(liveIp.devices.filter((x) => ser && norm(x.serial) === ser)) ?? (dv.address ? preferCard(liveIp.devices.filter((x) => x.individualAddress === dv.address)) : null);
     if (!hit) return null;
     const ip = hit.ipCurConfig?.ip && hit.ipCurConfig.ip !== '0.0.0.0' ? hit.ipCurConfig.ip : hit.control?.ip;
     return { ip: ip || undefined, mac: hit.mac ? String(hit.mac).replace(/:/g, '-').toUpperCase() : undefined };

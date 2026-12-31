@@ -194,7 +194,7 @@ export function createCatalogView(host, props) {
   const search = createSearchBox(q('#catalog-searchbox'), { theme: 'kataloge', themeWide: true, themeFields: historyThemeFields('kataloge', CATALOG_SEARCH.products.fields), fields: CATALOG_SEARCH.products.fields, delay: () => searchDelayFor(C.rows.length), onChange: (v) => { C.filter = v; renderTree(); renderList(); } });
   q('#catalog-import').addEventListener('change', (e) => { importFiles([...e.target.files]); e.target.value = ''; }, { signal: ac.signal });
   const updates = props.updates && q('#catalog-check') ? createCatalogUpdates({
-    host, api: props.api, rows: () => C.rows, project: () => props.project?.() ?? null, openknx: !!props.openknxCatalog, productSearch: () => !!props.productSearch?.(), lang: () => props.lang?.(),
+    host, api: props.api, rows: () => C.rows, project: () => props.project?.() ?? null, onDevice: (prj, dev) => props.onDevice?.(prj, dev), openknx: !!props.openknxCatalog, productSearch: () => !!props.productSearch?.(), lang: () => props.lang?.(),
     importFiles: (files) => importFiles(files), importBusy: () => imp.busy, onStatus: (...a) => props.onStatus(...a), redraw: () => render(), signal: ac.signal,
   }) : null;
   let online = null;
@@ -268,6 +268,7 @@ export function createCatalogView(host, props) {
     }
     sel.prune(C.rows.map((r) => r.key));
     updates?.reload();
+    props.onLoaded?.(C.products);
     return C.products;
   }
 
@@ -750,7 +751,8 @@ export function createCatalogView(host, props) {
             continue;
           }
           if (c.key === 'online') { tr.append(updates.stateCell(r)); continue; }
-          const v = c.key === 'inProject' ? updates.addressText(r) || '–' : c.key === 'added' ? new Date(r.added).toLocaleDateString(locale()) : r[c.key];
+          if (c.key === 'inProject') { tr.append(updates.addressCell(r)); continue; }
+          const v = c.key === 'added' ? new Date(r.added).toLocaleDateString(locale()) : r[c.key];
           const tip = c.key === 'schema' ? schemaTip(r) : keepSpaces(v);
           tr.append(el('td', '', { title: lock ? `${tip}\n${lock.title}` : tip }, CATALOG_SEARCH.products.columns[c.key] ? highlight(v, 'products', c.key) : document.createTextNode(singleLine(v))));
         }
@@ -783,7 +785,8 @@ export function createCatalogView(host, props) {
     for (const c of cols) {
       if (c.key === 'secure') { tr.append(el('td', 'secure-col', {}, el('span', `secure-icon mdi mdi-shield-lock${r.secure ? '' : ' is-off'}`))); continue; }
       if (c.key === 'online') { tr.append(updates.stateCell(r)); continue; }
-      const v = c.key === 'inProject' ? updates.addressText(r) : r[c.key];
+      if (c.key === 'inProject') { tr.append(updates.addressCell(r)); continue; }
+      const v = r[c.key];
       tr.append(el('td', '', { title: keepSpaces(v) }, CATALOG_SEARCH.products.columns[c.key] ? highlight(v, 'products', c.key) : document.createTextNode(singleLine(v))));
     }
     tr.append(el('td', 'fill'));

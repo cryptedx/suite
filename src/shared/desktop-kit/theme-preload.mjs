@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import { exposeGuard } from './guard-bridge.mjs';
 import { exposeTouchId } from './touch-id-bridge.mjs';
 import { forwardOpenSettings } from './settings-bridge.mjs';
 import { createViewMirror, THEME_KEY, THEME_CHANNELS } from './view-mirror.mjs';
@@ -15,5 +16,7 @@ try {
 } catch { }
 
 try { exposeTouchId({ contextBridge, ipcRenderer }); } catch { }
+
+try { exposeGuard({ contextBridge, ipcRenderer }); } catch { }
 
 try { forwardOpenSettings({ ipcRenderer, win: window }); } catch { }

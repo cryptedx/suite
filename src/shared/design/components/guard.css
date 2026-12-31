@@ -1,0 +1,32 @@
+/* Der Schutz der Anlage (Sicherheitsmodul): Tafel, Schild in der Leiste, Angebot nach dem Programmieren. Eine Farbe je Stand: --guard-tone. */
+:root { --guard-on: #3b8a38; --guard-off: #b96a00; --guard-unclear: #c23f3e; }
+:root[data-theme="dark"] { --guard-on: #7cc576; --guard-off: #f0a83e; --guard-unclear: #f79d9b; }
+[data-guard-tone] { --guard-tone: var(--color-text-muted); }
+[data-guard-tone="on"] { --guard-tone: var(--guard-on); }
+[data-guard-tone="off"] { --guard-tone: var(--guard-off); }
+[data-guard-tone="unclear"] { --guard-tone: var(--guard-unclear); }
+
+.guard-panel { display: grid; gap: 8px; padding: 14px; border-top: 3px solid var(--guard-tone); background: var(--color-surface-panel); color: var(--color-text); line-height: 1.45; overflow-wrap: anywhere; }
+.guard-panel[hidden] { display: none; }
+.guard-panel:focus { outline: none; }
+.project-settings > .guard-panel { margin-bottom: 14px; }
+.guard-panel p { margin: 0; }
+.guard-panel h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: var(--font-weight-semibold); }
+.guard-panel h3 .mdi { font-size: 22px; line-height: 1; color: var(--guard-tone); }
+.guard-panel .guard-quiet { color: var(--color-text-muted); }
+.guard-note { color: var(--guard-unclear); }
+.guard-wait { display: flex; align-items: center; gap: 8px; min-height: 32px; color: var(--color-text-muted); }
+.guard-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.guard-buttons .btn { min-height: 32px; }
+.guard-buttons .mdi, .guard-offer .btn .mdi { font-size: var(--size-icon); }
+
+.tool-btn.guard-shield .mdi { color: var(--guard-tone); }
+.guard-pop { position: fixed; inset: auto; width: 360px; max-width: calc(100vw - 24px); margin: 0; padding: 0; border: 1px solid var(--color-border); box-shadow: 0 4px 16px var(--color-shadow-dialog); }
+
+.guard-offer { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 6px 14px; border-bottom: 1px solid var(--color-line); border-left: 3px solid var(--guard-off); background: var(--color-surface-panel); color: var(--color-text); }
+.guard-offer[hidden] { display: none; }
+.guard-offer > .mdi { font-size: 20px; color: var(--guard-off); }
+.guard-offer-text { flex: 1; min-width: 200px; }
+
+.mcp-guard { flex: none; max-height: 60%; overflow: auto; border-bottom: 1px solid var(--color-line); }
+.mcp-guard:not(:has(> .guard-panel:not([hidden]))) { display: none; }

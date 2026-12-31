@@ -34,7 +34,7 @@ function readBody(req, limit) {
 
 export function createKeyringRoutes({ keyring = null, secureAccess = null, readJson } = {}) {
   const api = keyring ? createKeyringApi(keyring) : null;
-  const session = secureAccess?.ram ? createSecureAccessSessionApi({ ram: secureAccess.ram, keyring }) : null;
+  const session = secureAccess?.ram ? createSecureAccessSessionApi({ ram: secureAccess.ram, keyring, authCodeOf: secureAccess.authCodeOf }) : null;
 
   function keyringRoute(req, res, path, fail) {
     const run = async () => {

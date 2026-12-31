@@ -1,15 +1,18 @@
 // Das Protokoll rechts: jede Anfrage eine Zeile, Einzelheiten beim Anklicken. Nur die geänderten Zeilen werden neu gebaut.
 import { el, syncChildren } from '../../../shared/ui/dom.js';
 import { t } from '../../../shared/ui/i18n.js';
+import { guardPanel } from '../../../shared/ui/guard-panel.js';
 import { tableType, toneOf } from './state.js';
 import { rowsTable } from './focus.js';
-import { clock, duration, reasonOf, resultText, rightsText, titleOf, whereOf } from './texts.js';
+import { clock, duration, projectName, reasonOf, resultText, rightsText, titleOf, whereOf } from './texts.js';
 
-export function createLog({ onDevice }) {
+export function createLog({ onDevice, guard = null }) {
   const rights = el('p', 'mcp-quiet mcp-rights');
   const list = el('ol', 'mcp-log-list');
   const empty = el('p', 'mcp-quiet mcp-log-empty', { text: t('Noch keine Anfragen. Sobald ein KI-Programm etwas tut, steht es hier.') });
-  const node = el('aside', 'mcp-log', { 'aria-label': t('MCP-Protokoll') }, el('h2', '', { text: t('MCP-Protokoll') }), rights, empty, list);
+  const guardBox = el('div', 'mcp-guard');
+  const panels = new Map(); // je Projekt seine Tafel
+  const node = el('aside', 'mcp-log', { 'aria-label': t('MCP-Protokoll') }, guardBox, el('h2', '', { text: t('MCP-Protokoll') }), rights, empty, list);
   const rows = new Map();
   let open = null;
   let last = null;
@@ -26,8 +29,16 @@ export function createLog({ onDevice }) {
     head.addEventListener('click', () => { open = isOpen ? null : e.id; show(last); rows.get(e.id)?.node.querySelector('button')?.focus(); });
     return el('li', `mcp-log-row${e.state === 'running' ? ' is-running' : ''}${isOpen ? ' is-open' : ''}`, { 'data-mcp-tone': toneOf(e), 'data-entry': e.id }, head, isOpen ? details(e) : null);
   }
-  function show({ state, project }) {
-    last = { state, project };
+  function showGuards(projects) {
+    const sign = (p) => `${p.id}|${projects.length > 1 ? projectName(p) : ''}`;
+    const wanted = new Set(projects.map(sign));
+    for (const [key, panel] of panels) if (!wanted.has(key)) { panel.destroy(); panels.delete(key); }
+    for (const p of projects) if (!panels.has(sign(p))) panels.set(sign(p), guardPanel(guard, p.id, { name: projects.length > 1 ? projectName(p) : '' }));
+    syncChildren(guardBox, projects.map((p) => panels.get(sign(p)).node));
+  }
+  function show({ state, project, guarded = [] }) {
+    last = { state, project, guarded };
+    if (guard) showGuards(guarded);
     const p = project ? state.project(project) : null;
     rights.textContent = !project ? t('Alle Projekte zusammen') : p && !p.locked ? rightsText(p) : '';
     const entries = state.list(project);

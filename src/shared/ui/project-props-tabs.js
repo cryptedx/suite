@@ -408,13 +408,13 @@ export function createProjectPropsTabs(sh) {
     if (s.kind === 'trade') return { kind: 'trade', id: s.trade };
     return null;
   }
+  const inProject = () => ctx.view === 'project' || (ctx.view === 'device' && !!ctx.S?.prj);
   const activeShowsView = (root) => {
-    const inPrj = ctx.view === 'project' || (ctx.view === 'device' && !!ctx.S?.prj);
-    return inPrj && (act(root) !== root ? !lowerDevOf(root) : ctx.view === 'project');
+    return inProject() && (act(root) !== root ? !lowerDevOf(root) : ctx.view === 'project');
   };
   function lowerActive() {
     const d = P.data.get(P.active);
-    return !!d && act(d) !== d;
+    return !!d && inProject() && act(d) !== d;
   }
 
   const head = (title, sub) => el('header', 'details-head', {}, el('h2', '', { text: title }), el('div', 'muted', { text: sub }));

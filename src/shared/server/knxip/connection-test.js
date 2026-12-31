@@ -8,7 +8,7 @@ import { openTcpSocket } from './tcp-socket.js';
 import { openSecureSocket } from '../knx-secure/ip-secure-tunnel.js';
 import { TCP_ROUTE_BACK_HPAI } from '../knx-secure/ip-secure-wire.js';
 import { isNoMoreConnections } from '../../core/bus-status-text.js';
-import { busyInfo } from '../knx-secure/secure-attempts.js';
+import { busyInfo, speaksPlainOnly } from '../knx-secure/secure-attempts.js';
 import { validTunnelUser } from './connections.js';
 import { occupancyOf } from './tunnel-occupancy.js';
 
@@ -124,7 +124,7 @@ export function createConnectionTester({ createUdp = () => dgram.createSocket({ 
       const t0 = now();
       try {
         await attempt(protocol, { ip, port, ...extra });
-        attempts.push({ protocol, ok: true, ms: now() - t0, ...(extra.password && { secure: true, user: extra.user }) });
+        attempts.push({ protocol, ok: true, ms: now() - t0, ...(extra.password && { secure: true, user: extra.user, verified: !!extra.authCode }) });
         return true;
       } catch (e) {
         attempts.push({ protocol, ok: false, ms: now() - t0, code: PASS_CODES.has(e?.code) ? e.code : 'connect', detail: e?.detail ?? String(e?.message ?? e), ...(extra.password && { secure: true, user: extra.user }) });
@@ -137,7 +137,7 @@ export function createConnectionTester({ createUdp = () => dgram.createSocket({ 
     const answer = (source = null) => {
       const good = attempts.find((a) => a.ok);
       const shown = good ?? busyAttempts()[0] ?? attempts[0];
-      return { ok: !!good, protocol: shown.protocol, ms: shown.ms, ...(caps && { capabilities: caps }), ...(good?.secure && { secure: true, source, user: good.user }), ...(!good && { code: shown.code, detail: shown.detail, ...busyParams() }), attempts };
+      return { ok: !!good, protocol: shown.protocol, ms: shown.ms, ...(caps && { capabilities: caps }), ...(good?.secure && { secure: true, source, user: good.user, verified: good.verified }), ...(!good && { code: shown.code, detail: shown.detail, ...busyParams() }), attempts };
     };
     const runUsers = async (extra) => {
       let first = true;
@@ -150,11 +150,12 @@ export function createConnectionTester({ createUdp = () => dgram.createSocket({ 
       return false;
     };
     if (password) {
-      await runUsers({ password });
+      await runUsers({ password, authCode: await accessCandidates?.authCodeOf?.(ip, port) ?? null });
       const r = answer('dialog');
       return !r.ok && r.code === 'secureLogin' && !fixed ? { ...r, detail: 'allUsers' } : r;
     }
-    const secureFirst = !!fixed || (caps?.secure === true && explicit !== 'udp');
+    const expected = !fixed && caps?.secure !== true && explicit !== 'udp' && await accessCandidates?.knows?.(ip, port) === true;
+    const secureFirst = !!fixed || expected || (caps?.secure === true && explicit !== 'udp');
     if (!secureFirst) for (const protocol of wanted) if (await run(protocol)) return answer();
     const tcpDropped = !secureKnown && attempts.some((a) => a.protocol === 'tcp' && !a.secure && !a.ok && (a.detail === 'closedByDevice' || a.detail === 'noAnswer'));
     if (secureFirst || tcpDropped || (accessCandidates && attempts.some((a) => a.code === 'status' && a.detail === 'E_CONNECTION_TYPE'))) {
@@ -167,6 +168,7 @@ export function createConnectionTester({ createUdp = () => dgram.createSocket({ 
         if (withUser ? await run('tcp', { password: c.password, user: c.user, authCode: c.authCode ?? null }) : await runUsers({ password: c.password, authCode: c.authCode ?? null })) return answer(c.source ?? null);
       }
       const last = busyAttempts()[0] ?? attempts[attempts.length - 1];
+      if (expected && last && speaksPlainOnly(last, { tunnelVersion: caps && !caps.tcp ? 1 : null })) return { ok: false, protocol: 'tcp', ms: last.ms, ...(caps && { capabilities: caps }), code: 'secureExpected', detail: '', attempts };
       if (!list.length || last.code === 'secureLogin' || last.code === 'secureServer') {
         return { ok: false, protocol: 'tcp', ms: last?.ms ?? 0, ...(caps && { capabilities: caps }), code: 'passwordRequired', detail: list.length ? 'rejected' : 'none', attempts };
       }
@@ -179,9 +181,10 @@ export function createConnectionTester({ createUdp = () => dgram.createSocket({ 
 
 export function accessCandidatesFor({ secureAccess, getResult }) {
   if (!secureAccess?.candidates) return null;
-  return async (ip, port) => {
+  const targetOf = (ip, port) => {
     const dev = (getResult?.()?.devices ?? []).find((d) => d.control?.ip === ip && d.control?.port === port);
     const hostIa = typeof dev?.individualAddress === 'string' && /^\d+\.\d+\.\d+$/.test(dev.individualAddress) ? dev.individualAddress : null;
-    return secureAccess.candidates({ key: `tunnel:${ip}:${port}`, serial: dev?.serial ?? null, hostIa, purpose: 'tunnel' });
+    return { key: `tunnel:${ip}:${port}`, serial: dev?.serial ?? null, hostIa, purpose: 'tunnel' };
   };
+  return Object.assign(async (ip, port) => secureAccess.candidates(targetOf(ip, port)), { knows: async (ip, port) => (await secureAccess.knows?.(targetOf(ip, port))) === true, authCodeOf: async (ip, port) => (await secureAccess.authCodeOf?.(targetOf(ip, port))) ?? null });
 }

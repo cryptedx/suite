@@ -1,5 +1,6 @@
 import { el } from './dom.js';
 import { t } from './i18n.js';
+import { whenFocusFree } from './focus-free.js';
 import { askForm, createFormDialog } from './form-dialog.js';
 import { ask } from './dialog.js';
 import { KNXIP_PORT } from '../core/knxip.js';
@@ -10,6 +11,7 @@ import { createColumnTable } from './column-table.js';
 import { createContextMenu } from './context-menu.js';
 import { createTableSelection } from './table-select.js';
 import { createToolbarFit } from './toolbar-fit.js';
+import { SECURE_ERROR_TEXT } from '../core/secure-error-text.js';
 import { busyText } from '../core/bus-status-text.js';
 
 const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
@@ -54,6 +56,7 @@ function attemptWhy(a) {
   }
   if (a.code === 'tunnelNotSecured') return notSecured();
   if (a.code === 'secureNeedsTcp') return t('Der Tunnel ist gesichert (KNX IP Secure) und geht nur über TCP – Protokoll auf TCP oder Automatisch stellen.');
+  if (Object.hasOwn(SECURE_ERROR_TEXT, a.code)) return t(SECURE_ERROR_TEXT[a.code]);
   if (a.code === 'invalid') return t('Ungültige Eingabe.');
   if (a.detail === 'closedAfterLogin') return t('Anmeldung erfolgreich, aber das Gerät hat die Verbindung beim Tunnelaufbau geschlossen.');
   if (a.protocol === 'tcp' && a.detail === 'closedByDevice') return t('TCP-Verbindung vom Gerät sofort geschlossen.');
@@ -75,14 +78,14 @@ export function testText(r) {
   if (r.ok && r.secure) {
     const from = SOURCE_NAMES[r.source] ? ` ${t('Zugang: {source}.', { source: SOURCE_NAMES[r.source]() })}` : '';
     const who = r.user === 1 ? ` ${t('Benutzer 1 = Verwaltung.')}` : r.user > 1 ? ` ${t('Benutzer {user} = Tunnel-Platz {slot}.', { user: r.user, slot: r.user - 1 })}` : '';
-    return t('Gesicherte Verbindung hergestellt über {protocol} ({ms} ms).', { protocol: protocolName(r.protocol), ms: r.ms }) + from + who + cap;
+    return t('Gesicherte Verbindung hergestellt über {protocol} ({ms} ms).', { protocol: protocolName(r.protocol), ms: r.ms }) + from + who + (r.verified === false ? ` ${t('Die Schnittstelle wurde nicht geprüft: Ihr Authentifizierungscode ist nicht bekannt.')}` : '') + cap;
   }
   if (r.ok) return t('Verbindung hergestellt über {protocol} ({ms} ms).', { protocol: protocolName(r.protocol), ms: r.ms }) + cap;
   const tried = (r.attempts ?? []).filter((a) => !a.ok && !a.secure);
   let why;
   if (r.code !== 'passwordRequired' && tried.length > 1) {
     why = tried.map((a) => `${protocolName(a.protocol)}: ${attemptWhy(a)}`).join('; ');
-    if (r.code === 'secureSession' || r.params?.users) why += `; ${attemptWhy({ protocol: r.protocol, code: r.code, detail: r.detail, params: r.params })}`;
+    if (r.code === 'secureSession' || Object.hasOwn(SECURE_ERROR_TEXT, r.code) || r.params?.users) why += `; ${attemptWhy({ protocol: r.protocol, code: r.code, detail: r.detail, params: r.params })}`;
   } else why = attemptWhy({ protocol: r.protocol, code: r.code, detail: r.detail, params: r.params });
   return t('Verbindung fehlgeschlagen: {why}', { why }) + cap;
 }
@@ -104,6 +107,7 @@ export function renderConnectionsSection(ctx, { sectionHead }) {
   let editBtn = null;
   let removeBtn = null;
   let barFit = null;
+  let ended = false;
   const root = el('section', 'settings-section settings-connections', { 'data-section': 'connections' });
 
   function teardown() { sel?.destroy(); tbl?.destroy(); barFit?.destroy(); sel = null; tbl = null; barFit = null; editBtn = null; removeBtn = null; }
@@ -115,7 +119,20 @@ export function renderConnectionsSection(ctx, { sectionHead }) {
   };
   const byId = (id) => state.items.find((c) => c.id === id);
 
-  function draw() {
+  function captureFocus() {
+    const a = document.activeElement;
+    if (!a || !body.contains(a)) return null;
+    return a.closest('[data-action]')?.dataset.action ?? 'row';
+  }
+  function restoreFocus(focus) {
+    if (!focus) return;
+    whenFocusFree(root, () => {
+      const target = focus === 'row' ? body.querySelector('tr.selected') : body.querySelector(`[data-action="${focus}"]:not(:disabled)`);
+      (target ?? body.querySelector('[data-action="add-connection"]'))?.focus();
+    });
+  }
+
+  function draw(focus = captureFocus()) {
     teardown();
     if (state.error) { body.replaceChildren(el('p', 'settings-hint is-error', { text: state.error })); return; }
     if (selected != null && !byId(selected)) selected = null;
@@ -163,10 +180,12 @@ export function renderConnectionsSection(ctx, { sectionHead }) {
     sel.sync();
     syncActions();
     body.replaceChildren(el('div', 'settings-master-list', {}, bar, box));
+    restoreFocus(focus);
   }
 
-  async function load({ quiet = false } = {}) {
-    const before = JSON.stringify([state.items, [...state.secure]]);
+  async function load({ quiet = false, focus } = {}) {
+    const stand = () => JSON.stringify([state.items, state.error, [...state.secure]]);
+    const before = stand();
     try { state.items = await api().list(); state.error = ''; } catch (e) { if (quiet) return; state.error = e?.message ?? String(e); }
     try {
       const found = await ctx.config.api.diagnostics.state?.();
@@ -175,12 +194,13 @@ export function renderConnectionsSection(ctx, { sectionHead }) {
       if (usb !== usbHint.textContent) { usbHint.textContent = usb; if (usb) body.before(usbHint); else usbHint.remove(); }
       state.secure = new Set(devices.filter((d) => d.control && tunnelSecure(d)).map((d) => `${d.control.ip}:${d.control.port}`));
     } catch { state.secure = new Set(); }
+    if (ended) return;
     state.loaded = true;
-    if (quiet && before === JSON.stringify([state.items, [...state.secure]])) return;
-    draw();
+    if (quiet && before === stand()) return;
+    draw(focus);
   }
-  async function reload() {
-    await load();
+  async function reload(focus) {
+    await load({ focus });
     ctx.connectionSelect?.refresh?.();
   }
 
@@ -243,6 +263,7 @@ export function renderConnectionsSection(ctx, { sectionHead }) {
   const formNote = () => `${t('NAT-Modus: für Verbindungen über einen Router mit Adressumsetzung (z. B. über das Internet oder aus einem Container) – das Gerät antwortet an die Absenderadresse statt an eine mitgeschickte Adresse.')} ${t('Tunnel: Fest gewählt nimmt die App nur diesen und meldet es, wenn er belegt ist. Das geht nur mit KNX IP Secure und gilt ab der nächsten Verbindung.')}`;
 
   async function editConnection(existing = null) {
+    const focus = captureFocus() ?? 'row';
     const dlg = createFormDialog(document.body, {
       title: existing ? t('Tunnel bearbeiten') : t('Tunnel hinzufügen'), okLabel: existing ? t('Speichern') : t('Hinzufügen'), icon: 'pencil-box-outline',
       fields: [
@@ -264,14 +285,15 @@ export function renderConnectionsSection(ctx, { sectionHead }) {
     try {
       if (existing) await api().update(existing.id, body); else await api().add(body);
     } catch (e) { ctx.setStatus?.(e?.message ?? String(e), true); }
-    await reload();
+    await reload(focus);
   }
 
   async function removeConnection(c) {
+    const focus = captureFocus() ?? 'row';
     const yes = await ask(t('Tunnel „{name}“ endgültig löschen?', { name: c.name }), { title: t('Tunnel löschen'), kind: 'danger', icon: 'alert-outline', buttons: [{ label: t('Löschen'), value: true, danger: true }, { label: t('Abbrechen'), value: false, primary: true }] });
     if (!yes) return;
     try { await api().remove(c.id); } catch (e) { ctx.setStatus?.(e?.message ?? String(e), true); }
-    await reload();
+    await reload(focus);
   }
 
   draw();
@@ -279,9 +301,10 @@ export function renderConnectionsSection(ctx, { sectionHead }) {
   let first = true;
   const follow = createLivePoll(async () => {
     if (first) { first = false; return; }
-    if (!root.isConnected) { follow.stop(); teardown(); ctxMenu.destroy?.(); return; }
+    if (!root.isConnected) { root.destroy(); return; }
     await load({ quiet: true });
   }, () => 3000);
+  root.destroy = () => { ended = true; follow.stop(); teardown(); ctxMenu.destroy?.(); };
   follow.start();
   root.append(
     sectionHead('pencil-box-outline', t('Eigene Tunnel')),

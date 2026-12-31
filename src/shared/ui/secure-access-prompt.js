@@ -44,7 +44,7 @@ async function askOnce({ api, host, forceWrong, keyringWrong = false, keyringNot
   try { pending = await session.pending(); } catch { return 'none'; }
   if (!pending?.key) return 'none';
   const wrong = pending.source ? pending.wrong === true : forceWrong || pending.wrong === true;
-  const dlg = createSecureAccessDialog(host ?? document.body, { interfaceText: interfaceTextOf(pending), purpose: pending.purpose, wrong, source: pending.source ?? null, busy: pending.busy ?? null, tunnelUser: pending.tunnelUser ?? null, keyring: pending.canRemember === true ? (pending.keyring ?? null) : null, keyringWrong, keyringNotice });
+  const dlg = createSecureAccessDialog(host ?? document.body, { interfaceText: interfaceTextOf(pending), purpose: pending.purpose, wrong, source: pending.source ?? null, busy: pending.busy ?? null, tunnelUser: pending.tunnelUser ?? null, authCodeKnown: pending.authCodeKnown === true, keyring: pending.canRemember === true ? (pending.keyring ?? null) : null, keyringWrong, keyringNotice });
   const got = await dlg.result;
   if (!got) return 'cancelled';
   try {

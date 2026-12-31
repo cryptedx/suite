@@ -2,7 +2,7 @@ import { el, NO_AUTOFILL } from './dom.js';
 import { t } from './i18n.js';
 import { createDialogFrame } from './dialog-frame.js';
 import { createHexInput } from './hex-input.js';
-import { createSecretField } from './secret-field.js';
+import { createSecretField, createKeyringField } from './secret-field.js';
 
 export function parseBackboneKey(text) {
   const s = String(text ?? '').replace(/[\s:-]/g, '');
@@ -39,13 +39,13 @@ export function createBackboneKeyDialog(host, { cardText = '', keyring = null, p
   const fileRow = el('div', 'backbone-key-file', {}, fileBtn, fileName, fileClear, fileInput);
   const filePw = el('input', 'keyring-input backbone-key-file-password', { id: `${id}-fpw`, type: 'password', spellcheck: 'false', ...NO_AUTOFILL });
   const filePwBlock = el('div', 'secure-access-keyring-block', { hidden: '' }, el('label', 'keyring-label', { for: filePw.id, text: t('Passwort der Datei') }),
-    el('div', 'keyring-field', {}, el('span', 'keyring-field-icon mdi mdi-lock-outline', { 'aria-hidden': 'true' }), filePw));
+    createKeyringField(filePw, t('Passwort der Datei')));
 
   const remember = keyring ? el('input', 'form-check', { id: `${id}-remember`, type: 'checkbox' }) : null;
   const damaged = !!(keyring && keyring.damaged);
   if (remember && damaged) remember.disabled = true;
   const kInput = keyring ? el('input', 'keyring-input secure-access-keyring-password', { id: `${id}-kpw`, type: 'password', spellcheck: 'false', ...NO_AUTOFILL }) : null;
-  const kField = keyring ? el('div', 'secure-access-keyring-block', {}, el('label', 'keyring-label', { for: kInput.id, text: t('Passwort des Schlüsselbunds') }), el('div', 'keyring-field', {}, el('span', 'keyring-field-icon mdi mdi-lock-outline', { 'aria-hidden': 'true' }), kInput)) : null;
+  const kField = keyring ? el('div', 'secure-access-keyring-block', {}, el('label', 'keyring-label', { for: kInput.id, text: t('Passwort des Schlüsselbunds') }), createKeyringField(kInput, t('Passwort des Schlüsselbunds'))) : null;
   const plainNote = keyring ? el('p', 'keyring-note secure-access-plain', { role: 'note', hidden: '', text: t('Ohne Passwort liegt der Schlüsselbund praktisch im Klartext auf der Platte.') }) : null;
   const showKeyringPassword = () => {
     if (kField) kField.hidden = !(remember.checked && keyring.locked);
@@ -56,7 +56,7 @@ export function createBackboneKeyDialog(host, { cardText = '', keyring = null, p
     note,
     el('p', 'keyring-note', { text: t('Die Suche meldet gesichertes Routing (KNX IP Secure) an der Netzwerkkarte {card}, der Editor hat aber keinen Backbone Key. Er steht im Projekt, in einer .knxkeys der ETS6 oder wird von Hand eingegeben. Die Angabe bleibt nur im Arbeitsspeicher und ist nach dem Neustart weg.', { card: cardText }) }),
     el('label', 'keyring-label', { for: key.id, text: t('Backbone Key (32 Hex-Zeichen)') }),
-    createSecretField(key, { label: t('Backbone Key'), copy: false }),
+    createSecretField(key, { label: t('Backbone Key') }),
     el('p', 'keyring-note', { text: t('oder'), style: 'margin:12px 0 0' }),
     fileRow,
     filePwBlock,

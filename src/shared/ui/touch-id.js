@@ -13,16 +13,15 @@ const hasFocus = () => document.hasFocus();
 
 // Ruft fn einmal, sobald der Nutzer wieder vor dem Fenster sitzt. Was nur den Dialog schließt oder von der App wegführt (Escape, ⌘, ein
 // Klick ohne Mausbewegung), zählt nicht. Auch der Dialog selbst darf nicht zählen: Er setzt den Fokus in sein Feld, und geht er unter der
-// Maus auf, meldet Chromium pointermove ohne Bewegung.
-function whenBack(fn, { page = globalThis, focused = hasFocus } = {}) {
-  const types = ['focus', 'pointermove', 'keydown'];
+// Maus auf, meldet Chromium pointermove ohne Bewegung. Mit `types` zählen nur diese Regungen.
+function onceActive(fn, { page = globalThis, focused = hasFocus, types = ['focus', 'pointermove', 'keydown'] } = {}) {
   const check = (e) => {
     if (!focused() || (e.type === 'focus' && e.target !== page) || (e.type === 'pointermove' && !e.movementX && !e.movementY)
       || (e.type === 'keydown' && (e.key === 'Escape' || e.metaKey))) return;
-    for (const type of types) page.removeEventListener(type, check, true);
+    for (const type of types) page.removeEventListener(type, check, { capture: true }); // nicht `true`: Das übersieht Node 24 in den Tests
     fn();
   };
-  for (const type of types) page.addEventListener(type, check, true);
+  for (const type of types) page.addEventListener(type, check, { capture: true });
 }
 
 // Hat sich ein Projekt selbst gesperrt, fragt die App an vielen Stellen von allein wieder danach. Das Fenster von macOS springt
@@ -30,7 +29,7 @@ function whenBack(fn, { page = globalThis, focused = hasFocus } = {}) {
 const selfLocked = new Map();
 export function noteSelfLocked(id, why = '', where = {}) {
   selfLocked.set(id, why);
-  whenBack(() => selfLocked.clear(), where);
+  onceActive(() => selfLocked.clear(), where);
 }
 export const touchIdStored = async (prj) => (await stateOf(prj)).stored;
 
@@ -47,7 +46,7 @@ export function askOnReturn(id, { preferred, ask, here = false }, where = {}) {
     const { available, stored } = await stateOf(prj);
     if (available && stored) await ask(prj);
   };
-  if (here && (where.focused ?? hasFocus)()) queueMicrotask(back); else whenBack(back, where);
+  if (here && (where.focused ?? hasFocus)()) queueMicrotask(back); else onceActive(back, where);
 }
 
 // Begleitet den Passwortdialog eines Projekts.
@@ -65,24 +64,32 @@ export async function touchIdFor({ id, name }, where = {}) {
     if (r.state === 'invalid') { stored = false; keep = true; return { ...r, error: t('Touch ID muss neu eingerichtet werden. Bitte das Projektpasswort eingeben.') }; }
     return r;
   }
-  // Solange niemand da ist, verdeckt ein Dialog ohne Passwortfeld das Projekt. Bei der Rückkehr kommt der Finger davor, und erst danach
-  // geht der Dialog zu. Liefert null, wenn der Nutzer ihn abbricht, sonst das Ergebnis des Fingers.
-  async function wait(askForm) {
+  // Bis der Finger entschieden hat, verdeckt ein Hinweis das Projekt, sonst sähe es leer aus. Knöpfe hat nur das Fenster von macOS. Wer
+  // trotzdem in die Suite klickt oder tippt, sieht es wohl nicht und bekommt sie auch hier; was ihn gerade erst zurückbringt (`graceMs`),
+  // zählt nicht. `waits`: Der Finger kommt erst bei der Rückkehr. Liefert null, wenn der Nutzer abbricht, sonst das Ergebnis des Fingers.
+  async function fingerBehindDialog(askForm, waits) {
     let gone = false;
-    let came = null;
-    const extraWhen = new Promise((ready) => {
-      whenBack(() => {
-        if (gone) return;
-        came = (async () => {
-          ({ available, stored } = await stateOf(id)); // zugeklappt ist der Sensor weg: Es zählt der Stand bei der Rückkehr
-          return available && stored ? finger() : {};
-        })();
-        came.then(ready);
-      }, where);
-    });
-    const v = await askForm({ title: t('Projekt „{name}“ ist gesperrt', { name }), icon: 'lock-outline', okLabel: t('Passwort eingeben'), fields: [], note: selfLocked.get(id) ?? '', extraWhen });
+    let result = null;
+    let ready;
+    let showButtons;
+    const extraWhen = new Promise((r) => { ready = r; });
+    const quietUntil = new Promise((r) => { showButtons = r; });
+    const start = () => {
+      result = (async () => {
+        if (waits) ({ available, stored } = await stateOf(id)); // zugeklappt ist der Sensor weg: Es zählt der Stand bei der Rückkehr
+        return available && stored && !gone ? finger() : {};
+      })();
+      result.then(ready);
+      setTimeout(() => onceActive(showButtons, { ...where, types: ['pointerdown', 'keydown'] }), where.graceMs ?? 1000);
+    };
+    if (waits) onceActive(start, where);
+    const shown = askForm({ title: t('Projekt „{name}“ ist gesperrt', { name }), icon: 'lock-outline', okLabel: t('Passwort eingeben'), fields: [], note: [selfLocked.get(id), t('Touch ID wartet auf den Finger.')].filter(Boolean).join(' '), extraWhen, quietUntil });
+    if (!waits) start();
+    const v = await shown;
     gone = true;
-    return v && ((await came) ?? {}); // die Eingabetaste ist Rückkehr und Knopf zugleich
+    if (result && !v?.extra) await call('cancel', id);
+    const r = await result;
+    return r?.state === 'ok' ? r : v && (r ?? {}); // war der Finger schneller als der Knopf, ist das Projekt schon offen
   }
   const form = (opts) => (!available ? opts : {
     ...opts,
@@ -99,7 +106,7 @@ export async function touchIdFor({ id, name }, where = {}) {
         auto = false;
         if (waits || next) {
           next = false;
-          const r = waits ? await wait(askForm) : await finger();
+          const r = await fingerBehindDialog(askForm, waits);
           if (!r) return r;
           if (r.state === 'ok') return true;
           error = r.error ?? '';

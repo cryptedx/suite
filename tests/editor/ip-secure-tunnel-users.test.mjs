@@ -13,7 +13,7 @@ function factsOf(extra = {}) {
   const device = { id: 'd1', pid: 'p1', appId: 'a1', address: '1.1.5', secureCommissioning: true, ipConfig: {}, ets: { id: 'e1' }, tunnels, ...extra };
   const project = { id: 'x', devices: [device] };
   const security = createSecurity({
-    readIndexShared: () => [{ id: 'p1', apps: [{ id: 'a1', secure: true }] }],
+    retiredAccess: new Map(), readIndexShared: () => [{ id: 'p1', apps: [{ id: 'a1', secure: true }] }],
     readProject: () => project, readProjectShared: () => project,
     rawTree: () => ({ name: 'KNX', attrs: {}, children: [] }),
     rawInfo: () => ({ devices: new Map([['e1', { ipSecurity: { managementPassword: 'invented-management', authenticationCode: 'invented-code' } }]]) }),

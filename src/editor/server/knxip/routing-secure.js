@@ -14,7 +14,7 @@ export function createRoutingSecure({ projects, keyring = null, projectOf = () =
       if (!projects.exists(id)) return null;
       if (projects.backboneModeOf(id) === 'off') return { off: true };
       const k = projects.backboneKeyOf(id);
-      return k ? { key: k } : null;
+      return k ? { key: k, loaded: projects.backboneLoadedOf?.(id) === true } : null;
     } catch { return null; }
   };
   const isLocked = (id) => { try { return projects.exists(id) && projects.lockState(id)?.locked === true; } catch { return false; } };
@@ -30,7 +30,7 @@ export function createRoutingSecure({ projects, keyring = null, projectOf = () =
     const pk = p?.key ?? null;
     const kk = off || pk ? null : fromKeyring();
     const key = off ? null : (pk ?? kk ?? session?.key ?? null);
-    const entry = { t: now(), id, lockedNow, key, off, locked: !p && lockedNow, source: !key ? null : pk ? 'project' : kk ? 'keyring' : 'session' };
+    const entry = { t: now(), id, lockedNow, key, off, loaded: !!pk && p.loaded, locked: !p && lockedNow, source: !key ? null : pk ? 'project' : kk ? 'keyring' : 'session' };
     cache.set(id, entry);
     while (cache.size > 16) cache.delete(cache.keys().next().value);
     return entry;
@@ -40,7 +40,7 @@ export function createRoutingSecure({ projects, keyring = null, projectOf = () =
   return {
     key(tg) {
       const r = resolve(tg?.project ?? null);
-      if (!r.key || !allowed(tg)) return null;
+      if (!r.key || !(r.loaded || allowed(tg))) return null; // geladen: Der Schlüssel gilt, auch wenn die Suche das Routing als ungesichert meldet
       if (tg && r.source === 'session' && session) {
         const t = now();
         const card = cardOf(tg);

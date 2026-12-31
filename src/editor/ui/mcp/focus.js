@@ -12,7 +12,7 @@ export function rowsTable({ type, rows, more }) {
   const body = rows.map((r) => el('tr', '', {}, el('td', '', {}, el('span', '', { text: rowLabel(r) }), r.page ? el('small', '', { text: r.page }) : null),
     ...(r.locked ? [el('td', 'is-locked', { colspan: 2, text: t('gesperrt, kein Wert gezeigt') })]
       : r.field === 'description' ? [el('td', 'is-locked', { colspan: 2, text: t('geändert, der Text wird nicht gezeigt') })]
-        : type === 'links' || type === 'scan' ? [el('td', 'is-new', { text: t(LINK_STATES[r.field]) }), el('td', '', { text: cell(r.after) })]
+        : ['links', 'scan', 'values', 'devices'].includes(type) ? [el('td', 'is-new', { text: t(LINK_STATES[r.field]) }), el('td', '', { text: cell(r.after) })]
           : [el('td', '', { text: cell(r.before) }), el('td', 'is-new', { text: cell(r.after) })])));
   return el('div', 'mcp-table-box', {}, el('table', `mcp-table is-${type}`, {}, el('thead', '', {}, el('tr', '', {}, ...heads)), el('tbody', '', {}, ...body)),
     more ? el('p', 'mcp-quiet', { text: t('und {count} weitere', { count: num(more) }) }) : null);

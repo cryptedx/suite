@@ -45,7 +45,7 @@ export function buttonText(btn) {
 
 export function targetText(target) {
   if (!target?.closest || target.closest(MENUS)) return '';
-  if (target.closest('.secret-btns') || target.closest('td')?.querySelector('.secret-text')) return ''; // dafür gibt es den Kopierknopf
+  if (target.closest('.secret-text, .secret-btn, .secret-btns') || target.closest('td')?.querySelector('.secret-text')) return ''; // dafür gibt es den Kopierknopf
   const d = target.closest('[data-copy]');
   if (d) return d.dataset.copy.trim();
   const sel = target.closest('.ui-sel');
@@ -107,6 +107,8 @@ export async function writeClipboard(text) {
   return ok;
 }
 
+export const isHiddenField = (f) => f.type === 'password' || f.classList.contains('is-masked');
+
 function fieldItems({ editable, secret, hasSel, hasRange, hasValue, canPaste, value }) {
   return [
     { action: 'undo', icon: 'undo', label: t('Rückgängig'), shortcut: 'undo', disabled: !editable },
@@ -163,7 +165,7 @@ export function createAppContextMenu({ onStatus, linkFor } = {}) {
   function fieldEntries(f) {
     const range = fieldRange(f);
     const editable = !f.readOnly && !f.disabled;
-    const secret = f.type === 'password';
+    const secret = isHiddenField(f);
     const value = f.value ?? '';
     const sel = range ? value.slice(range.start, range.end) : value;
     const canPaste = editable && !!navigator.clipboard?.readText;

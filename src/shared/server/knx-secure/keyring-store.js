@@ -66,7 +66,7 @@ function setManagement(m, host, password, authCode) {
   let d = m.devices.find((x) => x.individualAddress === host);
   if (!d) { d = { individualAddress: host }; m.devices.push(d); }
   d.managementPassword = password;
-  d.authentication = authCode ?? null;
+  d.authentication = authCode ?? d.authentication ?? null;
 }
 const un = (v) => (v == null || v === '' ? undefined : v);
 function toData(m) {
@@ -302,7 +302,7 @@ export function createKeyringStore({ file, bak, lock: lockFile, damaged, rename 
     if (authCode != null && !isSecret(authCode)) throw invalid.authCode();
     return mutate((m) => {
       const old = m.interfaces.find((i) => i.host === host && i.userId === user);
-      const entry = { individualAddress: tunnelIa, type: TYPE, host, userId: user, password, authentication: authCode ?? null, groups: old?.groups ?? [] };
+      const entry = { individualAddress: tunnelIa, type: TYPE, host, userId: user, password, authentication: authCode ?? old?.authentication ?? null, groups: old?.groups ?? [] };
       m.interfaces = [...m.interfaces.filter((i) => i !== old), entry];
     });
   }
@@ -334,19 +334,20 @@ export function createKeyringStore({ file, bak, lock: lockFile, damaged, rename 
     let foreign;
     try { foreign = readKeyring(data, typeof password === 'string' ? password : ''); } catch (e) {
       if (!(e instanceof KeyringReadError)) throw e;
+      if (e.code === 'signature') throw new KeyringError(400, 'Die Signatur des Schlüsselbunds stimmt nicht. Die Datei wurde nach dem Export verändert oder ist beschädigt. Bitte neu exportieren.', 'signature');
       throw e.code === 'password' ? new KeyringError(403, 'Das Passwort der importierten Datei ist falsch.', 'foreignPassword') : new KeyringError(400, 'Die Datei ist kein Schlüsselbund (.knxkeys).', 'format');
     }
     const okUser = (i) => isIa(i.host) && Number.isInteger(i.userId) && i.userId >= 1 && i.userId <= 127 && i.password;
     const tunnels = foreign.interfaces.filter((i) => okUser(i) && i.userId >= 2 && isIa(i.individualAddress));
     const mgmt = new Map();
     for (const i of foreign.interfaces) if (okUser(i) && i.userId === 1) mgmt.set(i.host, { password: i.password, authentication: i.authentication });
-    for (const d of foreign.devices) if (isIa(d.individualAddress) && d.managementPassword) mgmt.set(d.individualAddress, { password: d.managementPassword, authentication: d.authentication });
+    for (const d of foreign.devices) if (isIa(d.individualAddress) && d.managementPassword) mgmt.set(d.individualAddress, { password: d.managementPassword, authentication: d.authentication ?? mgmt.get(d.individualAddress)?.authentication });
     const bb = foreign.backbone?.key ? foreign.backbone : null;
     mutate((m) => {
       for (const i of tunnels) {
         const old = m.interfaces.find((x) => x.host === i.host && x.userId === i.userId);
         m.interfaces = [...m.interfaces.filter((x) => x !== old),
-          { individualAddress: i.individualAddress, type: i.type || TYPE, host: i.host, userId: i.userId, password: i.password, authentication: i.authentication ?? null, groups: old?.groups ?? [] }];
+          { individualAddress: i.individualAddress, type: i.type || TYPE, host: i.host, userId: i.userId, password: i.password, authentication: i.authentication ?? old?.authentication ?? null, groups: old?.groups ?? [] }];
       }
       for (const [host, v] of mgmt) setManagement(m, host, v.password, v.authentication);
       if (bb) m.backbone = { multicast: isMulticast(bb.multicast) ? bb.multicast : BACKBONE_MULTICAST, latency: bb.latency, key: bb.key };

@@ -1,9 +1,11 @@
 import { el } from './dom.js';
 import { t } from './i18n.js';
 import { writeClipboard } from './app-context-menu.js';
+import { SECRET_MASK } from '../core/share-secrets.js';
 
-// Feste Länge: Die Punkte verraten nicht, wie lang das Geheimnis ist
-export const SECRET_MASK = '••••••••••••';
+export { SECRET_MASK };
+
+const COPIED_MS = 1500;
 
 function secretButton(action, icon, title, label) {
   const b = el('button', 'secret-btn', { type: 'button', 'data-action': action }, el('span', '', { 'aria-hidden': 'true' }));
@@ -14,6 +16,7 @@ function secretButton(action, icon, title, label) {
   };
   set(icon, title);
   b.addEventListener('mousedown', (e) => e.preventDefault());
+  b.addEventListener('click', (e) => e.stopPropagation()); // eine Tabellenzeile zeichnete sonst neu und verdeckte es gleich wieder
   return { button: b, set };
 }
 
@@ -40,24 +43,32 @@ export function createSecretEye(apply, { label = '', onShow } = {}) {
   return { button, hide: () => { if (shown) show(false); } };
 }
 
-function createSecretCopy(value, { label = '', onStatus } = {}) {
-  const { button } = secretButton('secret-copy', 'content-copy', t('Kopieren'), label);
+export function createSecretCopy(value, { label = '', onStatus } = {}) {
+  let back = null;
+  const { button, set } = secretButton('secret-copy', 'content-copy', t('Kopieren'), label);
   button.addEventListener('click', async () => {
     const text = value();
     if (!text) return;
-    if (await writeClipboard(text)) onStatus?.(t('Kopiert.'));
-    else onStatus?.(t('Kopieren nicht möglich – der Browser verweigert den Zugriff auf die Zwischenablage.'), true);
+    const ok = await writeClipboard(text);
+    const said = ok ? t('Kopiert.') : t('Kopieren nicht möglich – der Browser verweigert den Zugriff auf die Zwischenablage.');
+    // Dialoge haben keine Statuszeile: Das Zeichen am Knopf sagt, ob es geklappt hat
+    set(ok ? 'check' : 'alert-outline', said);
+    clearTimeout(back);
+    back = setTimeout(() => set('content-copy', t('Kopieren')), COPIED_MS);
+    back.unref?.();
+    onStatus?.(said, !ok);
   });
   return button;
 }
 
-export function createSecretField(input, { label = '', copy = true, onStatus } = {}) {
-  const eye = createSecretEye((on) => { input.type = on ? 'text' : 'password'; }, { label });
-  const copyButton = copy ? createSecretCopy(() => input.value, { label, onStatus }) : null;
+export function createSecretField(input, { label = '', onStatus } = {}) {
+  // Ein mehrzeiliges Feld kennt keinen Passwort-Typ, dort verdeckt das Stylesheet
+  const eye = createSecretEye((on) => { if (input.tagName === 'TEXTAREA') input.classList.toggle('is-masked', !on); else input.type = on ? 'text' : 'password'; }, { label });
+  const copyButton = createSecretCopy(() => input.value, { label, onStatus });
   // Eigene Kennung je Feld: Nach dem Speichern sucht das Neuzeichnen damit den Fokus, sonst landet er am Auge des ersten Felds
-  if (input.id) { eye.button.id = `${input.id}-eye`; if (copyButton) copyButton.id = `${input.id}-copy`; }
+  if (input.id) { eye.button.id = `${input.id}-eye`; copyButton.id = `${input.id}-copy`; }
   input.classList.add('is-secret');
-  return el('div', `secret-field${copy ? ' has-copy' : ''}`, {}, input, el('span', 'secret-btns', {}, eye.button, copyButton));
+  return el('div', 'secret-field', {}, input, el('span', 'secret-btns', {}, eye.button, copyButton));
 }
 
 export function createSecretText(value, { label = '', onStatus, onShow } = {}) {
@@ -65,3 +76,5 @@ export function createSecretText(value, { label = '', onStatus, onShow } = {}) {
   const eye = createSecretEye((on) => { text.textContent = on ? value : SECRET_MASK; }, { label, onShow });
   return { element: el('span', 'secret-text', {}, eye.button, createSecretCopy(() => value, { label, onStatus }), text), hide: eye.hide };
 }
+
+export const createKeyringField = (input, label) => el('div', 'keyring-field', {}, el('span', 'keyring-field-icon mdi mdi-lock-outline', { 'aria-hidden': 'true' }), createSecretField(input, { label }));

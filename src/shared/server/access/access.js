@@ -1,3 +1,5 @@
+import { N_ } from '../../core/i18n.js';
+import { requestPathname } from './api-path.js';
 import { checkHostAndOrigin } from './host-guard.js';
 import { createPasswordGate, refusal, MAX_ENTRIES } from './password-gate.js';
 import { gatewaySecretOk, gatewayRefusal } from './gateway.js';
@@ -24,10 +26,11 @@ export function createAccess({ password = '', allowedHosts = [], now, maxEntries
 
   function check(method, path, headers, remoteAddress) {
     if (gatewaySecret && !gatewaySecretOk(headers, gatewaySecret)) return gatewayRefusal();
-    const refused = checkHostAndOrigin(method, headers, allowedHosts, ownPort);
+    const refused = checkHostAndOrigin(method, headers, allowedHosts, ownPort, !gate.required && !gatewaySecret);
     if (refused) return refused;
-    const url = String(path ?? '/').split('?')[0];
-    if (!url.startsWith('/api/')) return null;
+    const url = requestPathname(path ?? '/');
+    if (url === null) return { status: 400, code: 'badRequest', text: N_('Ungültige Anfrage.') };
+    if (url !== '/api' && !url.startsWith('/api/')) return null;
     const isAuth = (method === 'GET' || method === 'HEAD') && url === '/api/auth';
     if (!gate.required) return isAuth ? { auth: { required: false, ok: true } } : null;
     const r = gate.state(clientAddress(remoteAddress, headers, trustProxy), headers);

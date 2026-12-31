@@ -98,9 +98,6 @@ export function ipRouterSteps({ device = {}, multicast = null, application = {} 
   return { steps, issues };
 }
 
-export const isTunnelAddressStep = (s) => s?.op === 'WriteProp' && s.origin?.what === 'ipConfig' && s.PropId === 53;
-export const tunnelIasOf = (s) => (String(s.InlineData ?? '').match(/[0-9A-F]{4}/gi) ?? []).map((x) => parseInt(x, 16));
-
 const isRouterProp = (s) => s.op === 'WriteProp' && (s.ObjType ?? s.object?.type) === ROUTER_OBJECT_TYPE && s.PropId >= 52 && s.PropId <= 55;
 const isRouterLoad = (s) => s.op === 'Load' && (s.ObjType ?? s.object?.type ?? s.target?.objectType) === ROUTER_OBJECT_TYPE;
 

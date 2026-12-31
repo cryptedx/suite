@@ -287,6 +287,7 @@ export function createProjectRender(sh) {
     P.bar = createProjectBar(document.querySelector('.shell-toolbar'), {
       hidden: true,
       readonly: RO,
+      guard: ctx.guard,
       onNavigate: (h) => {
         const x = act(cur());
         const sel = x.isLower ? selOfHash(h) : null;
@@ -670,6 +671,7 @@ export function createProjectRender(sh) {
     const x = act(d);
     const program = programStateOf(d);
     P.bar.update({
+      guardProject: rootOf(d).id,
       crumbs: x.panel === 'products' ? [{ label: t(PRODUCTS_PANEL.text), icon: PRODUCTS_PANEL.icon }, ...pcatCrumbs(ctx.catalog?.nodePath?.() ?? [])] : crumbs(x),
       split: !!d.lowerOpen, splitDir: d.lowerDir,
       ...(program?.pending ? (P.bar.programButton.element.isConnected ? {} : { program: PROGRAM_PENDING }) : { program }),

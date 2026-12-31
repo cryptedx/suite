@@ -3,6 +3,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { REPO_ROOT } from './workdir.mjs';
 import { LAYOUT } from '../repo/layout.mjs';
+import { abhaengigkeitenAktuell } from '../repo/sperrdatei.mjs';
 
 export const TOOLS_DIR = path.join(REPO_ROOT, ...LAYOUT.shared.electron.split('/'));
 
@@ -33,10 +34,11 @@ export function runTool(cmd, args, { cwd = TOOLS_DIR, env = {} } = {}) {
 }
 
 export function toolsCurrent(desktop = TOOLS_DIR) {
-  const { devDependencies, overrides = {} } = JSON.parse(fs.readFileSync(path.join(desktop, 'package.json'), 'utf8'));
-  return Object.entries({ ...devDependencies, ...overrides }).every(([name, want]) => {
+  const { devDependencies } = JSON.parse(fs.readFileSync(path.join(desktop, 'package.json'), 'utf8'));
+  const versionen = Object.entries(devDependencies).every(([name, want]) => {
     try { return JSON.parse(fs.readFileSync(path.join(desktop, 'node_modules', name, 'package.json'), 'utf8')).version === want; } catch { return false; }
   });
+  return versionen && (!fs.existsSync(path.join(desktop, 'package-lock.json')) || abhaengigkeitenAktuell(desktop, { usb: false }));
 }
 
 export function ensureTools(desktop = TOOLS_DIR) {

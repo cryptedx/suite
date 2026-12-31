@@ -25,6 +25,11 @@ export function withoutReserved(list) {
   return reserved.length ? list.filter((a) => !reserved.some((x) => x.user === a.user || x.password === a.password)) : list;
 }
 
+/** Die Gegenstelle antwortet, spricht aber kein KNX IP Secure. Ist sie nicht erreichbar oder nur belegt, gilt das nicht,
+ * außer sie kann laut Suche nur UDP: Dann bleibt die Anfrage über TCP oft ohne Antwort. */
+export const speaksPlainOnly = (e, tg = null) => (tg?.tunnelVersion === 1 && (e?.code === 'connect' || e?.code === 'timeout')) || (e?.code === 'connect' && /^closed$|ECONNREFUSED|ECONNRESET/.test(e.detail ?? ''))
+  || (e?.code === 'timeout' && e.detail === 'response') || (e?.code === 'secureSession' && e.detail === 'invalid frame');
+
 export const CLOSE_WAIT_MS = 500;
 export const closeSecure = (socket) => new Promise((resolve) => {
   const timer = setTimeout(resolve, CLOSE_WAIT_MS);

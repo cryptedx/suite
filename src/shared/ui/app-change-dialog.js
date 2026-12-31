@@ -4,6 +4,7 @@ import { createDialogFrame } from './dialog-frame.js';
 import { createColumnTable } from './column-table.js';
 import { createTableState } from './loading-box.js';
 import { createStepBar } from './step-bar.js';
+import { createSecretText, SECRET_MASK } from './secret-field.js';
 
 export function resultNote(result) {
   if (result?.ways?.migrate === 'impossible') return t('Zwischen diesen Versionen ist kein Migrationsweg vorgesehen.');
@@ -49,7 +50,7 @@ function droppedTable(variant, doc = document) {
     ],
     row: (it) => {
       const name = it.warn ? el('span', '', { title: it.r.text ?? '' }, el('span', 'mdi mdi-alert-outline awd-row-warn', { 'aria-hidden': 'true' }), doc.createTextNode(it.r.text ?? '')) : tip(it.r.text ?? '');
-      return { tr: el('tr', it.warn ? 'awd-warning' : ''), cells: { name, path: tip(values(it, 'path')), val: tip(values(it, 'val')), why: tip(values(it, 'why')) } };
+      return { tr: el('tr', it.warn ? 'awd-warning' : ''), cells: { name, path: tip(values(it, 'path')), val: it.r.display === SECRET_MASK ? createSecretText(String(it.r.value), { label: it.r.text ?? '' }).element : tip(values(it, 'val')), why: tip(values(it, 'why')) } };
     },
   });
 }

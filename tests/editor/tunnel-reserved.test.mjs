@@ -21,14 +21,14 @@ const SERIAL = '00FAAF1E0001';
 const TG = { key: 'tunnel:192.0.2.1:3671', serial: SERIAL, hostIa: '1.1.5' };
 const NAMES = ['Tunnel 1 - Home Assistant', 'Tunnel 2', undefined, 'Tunnel 4'];
 
-function editorSecurity(t, names, passwordOf = (n) => `invented-${n}`) {
+function editorSecurity(t, names, passwordOf = (n) => `invented-${n}`, project = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tunnel-reserved-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const tunnels = names.map((name, i) => ({ address: 201 + i, bus: `bus-${i + 1}`, busType: 'Tunneling', hasPassword: true, ...(name && { name }) }));
   const device = { id: 'd1', address: '1.1.5', serialNumber: SERIAL, secureCommissioning: true, ets: { id: 'e1' }, tunnels };
-  const project = { id: 'x', devices: [device] };
+  Object.assign(project, { id: 'x', devices: [device] });
   return createSecurity({
-    dirOf: () => dir, listProjects: () => [{ id: 'x', locked: false }], warmProducts: async () => {}, xmlProjectBare: () => project,
+    retiredAccess: new Map(), dirOf: () => dir, listProjects: () => [{ id: 'x', locked: false }], warmProducts: async () => {}, xmlProjectBare: () => project, readProjectShared: () => project,
     rawInfo: () => ({ devices: new Map([['e1', { ipSecurity: { managementPassword: 'invented-management', authenticationCode: 'invented-code' } }]]) }),
     rawExtras: () => new Map([['e1', { busInterfaces: tunnels.map((x, i) => ({ refId: x.bus, password: passwordOf(i + 1) })) }]]),
   });
@@ -54,6 +54,18 @@ test('reserved: the app never opens this tunnel, even if it is the only free one
   const occupancy = async () => ['1.1.201', '1.1.202', '1.1.203', '1.1.204'].map((address, i) => ({ address, free: i === 0 }));
   await assert.rejects(tryAccesses(access, async (a) => { tried.push(a.user); throw Object.assign(new Error('busy'), { code: 'status', detail: 'E_NO_MORE_CONNECTIONS' }); }, { occupancy }));
   assert.deepEqual(tried.sort(), [3, 4, 5]);
+});
+
+test('reserved: also after security was switched off in the project but not yet in the device', async (t) => {
+  const project = {};
+  const security = editorSecurity(t, NAMES, undefined, project);
+  const [device] = project.devices;
+  device.secureLoaded = true;
+  security.retireTunnelAccess('x', project, device);
+  device.secureCommissioning = false;
+  const retired = security.retiredTunnelAccess(SERIAL);
+  assert.deepEqual(accessList(retired).map((a) => [a.user, a.reserved === true, a.loaded]), [[2, true, false], [3, false, false], [4, false, false], [5, false, false]]);
+  assert.deepEqual(usersOf(await createSecureAccess({ legacySources: () => [() => retired] }).resolve(TG)), [3, 4, 5]);
 });
 
 test('reserved: the app does not ask for this login, but still for another free tunnel', async (t) => {

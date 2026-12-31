@@ -22,7 +22,7 @@ export function createSecureAccessRam() {
   function note(tg, wrong, busy = null, source = null) {
     const m = KEY_RE.exec(tg?.key ?? '');
     if (!m) return;
-    pending = { key: tg.key, serial: tg.serial ? String(tg.serial).toUpperCase() : null, purpose: purposeOf(tg.purpose), ip: m[1], port: Number(m[2]), name: typeof tg.name === 'string' ? tg.name : '', wrong, ...(wrong && source && { source }), canRemember: typeof tg.hostIa === 'string' && tg.hostIa !== '', ...(busy && { busy }), ...(tg.tunnelUser && purposeOf(tg.purpose) === 'tunnel' && { tunnelUser: tg.tunnelUser }) };
+    pending = { key: tg.key, serial: tg.serial ? String(tg.serial).toUpperCase() : null, purpose: purposeOf(tg.purpose), ip: m[1], port: Number(m[2]), name: typeof tg.name === 'string' ? tg.name : '', hostIa: tg.hostIa ?? null, wrong, ...(wrong && source && { source }), canRemember: typeof tg.hostIa === 'string' && tg.hostIa !== '', ...(busy && { busy }), ...(tg.tunnelUser && purposeOf(tg.purpose) === 'tunnel' && { tunnelUser: tg.tunnelUser }) };
     shown = false;
   }
 

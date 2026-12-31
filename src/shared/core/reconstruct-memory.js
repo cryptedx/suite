@@ -1,6 +1,7 @@
 import { N_ } from './i18n.js';
 import { initialValues, restoreValues } from './logic.js';
 import { visibleComs } from './upgrade.js';
+import { maskedValue } from './share-secrets.js';
 import { startValues } from './start-values.js';
 import { reconstructMode, applyParams } from './memory.js';
 import { decodeMemoryDetailed, changedValues, propertyUsage, propertySegId, PROPERTY_KEY_RE, propertyKeyMapper } from './memory-export.js';
@@ -241,6 +242,8 @@ export function tableCounts(image) {
   return { address: decodeAddressTable(fromHex(t.address.hex), 'mapped').gas.length, association: decodeAssociationTable(fromHex(t.association.hex), 'mapped').length };
 }
 
+export const invalidView = (model, { ref, raw }) => ({ ref, name: model.params?.[ref]?.text ?? '', value: maskedValue(model.params?.[ref], model.types?.[model.params?.[ref]?.type], raw) });
+
 export function reconstructValues(model, image, { saved = {}, defaults = initialValues(model), charset, linked = null, onProgress = null, params: apply, calc = null, hasAp2 = null, counts = null, mask = null, overwritten = null } = {}) {
   if (!applyParams(model, apply)) {
     const values = restoreValues(model, saved, { base: defaults });
@@ -254,7 +257,7 @@ export function reconstructValues(model, image, { saved = {}, defaults = initial
   const values = restoreValues(model, det.saved, { base: defaults });
   return {
     saved: changedValues(model, values, defaults), values, params: det.read.size, changed: Object.keys(det.saved).length, refs: det.refs, ambiguous: det.ambiguous.size, unstable: det.unstable,
-    invalid: det.invalid.length, invalidItems: det.invalid.map((x) => ({ ref: x.ref, name: model.params?.[x.ref]?.text ?? '', value: x.raw })),
+    invalid: det.invalid.length, invalidItems: det.invalid.map((x) => invalidView(model, x)),
     candidates: det.candidates, unread: Math.max(0, det.candidates - det.read.size - det.ambiguous.size - det.invalid.length - det.overwritten.size), overwritten: det.overwritten.size, rounds: det.rounds, inferred: det.inferred,
   };
 }

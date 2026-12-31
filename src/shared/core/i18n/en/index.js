@@ -4,6 +4,8 @@ import touchId from './touch-id.js'; // Texte der Nightly, unten angehängt: So 
 import tunnelChoice from './tunnel-choice.js';
 import secretField from './secret-field.js';
 import catalogUpdates from './catalog-updates.js';
+import hiddenSwitches from './hidden-switches.js';
+import guard from './guard.js';
 import common from './common.js';
 import shell from './shell.js';
 import catalog from './catalog.js';
@@ -26,7 +28,8 @@ import extensions from './extensions.js';
 import testsuite from './testsuite.js';
 import update from './update.js';
 import interfaceAddress from './interface-address.js';
+import suiteSettings from './suite-settings.js';
 
-export const PARTS = { common, shell, catalog, device, project, buildings, groups, server, start, date, color, diagnostics, desktop, onlineCatalog, select, programming, searchFolders, master, extensions, testsuite, update, interfaceAddress };
+export const PARTS = { common, shell, catalog, device, project, buildings, groups, server, start, date, color, diagnostics, desktop, onlineCatalog, select, programming, searchFolders, master, extensions, testsuite, update, interfaceAddress, suiteSettings };
 export const en = Object.assign({}, ...Object.values(PARTS));
-Object.assign(en, touchId, claude, mcp, tunnelChoice, secretField, catalogUpdates);
+Object.assign(en, touchId, claude, mcp, tunnelChoice, secretField, catalogUpdates, hiddenSwitches, guard);

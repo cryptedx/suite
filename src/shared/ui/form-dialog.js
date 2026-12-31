@@ -10,7 +10,7 @@ import { hexDigits, hexGroup } from '../core/hex.js';
 
 const ids = { n: 0 };
 
-export function createFormDialog(host, { title = '', icon, kind = null, size = 'm', fields = [], okLabel = t('OK'), cancelLabel = t('Abbrechen'), validate, note, error: initialError = '', test = null, dismissable = true, onClose, text = '', choices = null, safeCancel = false, onSubmit = null, extraLabel = '', extraWhen = null } = {}) {
+export function createFormDialog(host, { title = '', icon, kind = null, size = 'm', fields = [], okLabel = t('OK'), cancelLabel = t('Abbrechen'), validate, note, error: initialError = '', test = null, dismissable = true, onClose, text = '', choices = null, safeCancel = false, onSubmit = null, extraLabel = '', extraWhen = null, quietUntil = null } = {}) {
   const symbol = icon ?? (choices ? '' : 'pencil-outline');
   let props = { title, icon: symbol, fields, okLabel, cancelLabel, validate, note, dismissable, onClose, text, choices, onSubmit };
   let busy = false;
@@ -144,7 +144,7 @@ export function createFormDialog(host, { title = '', icon, kind = null, size = '
         if (e.key === 'Enter' && !f.multiline) { e.preventDefault(); if (!safeCancel) submit(); }
       });
       inputs.set(f.key, inp);
-      const field = row(f, 'form-field', el('label', 'form-label', { for: id, text: f.label }), f.secret ? createSecretField(inp, { label: f.label, copy: false }) : inp);
+      const field = row(f, 'form-field', el('label', 'form-label', { for: id, text: f.label }), (f.secret || f.type === 'password') ? createSecretField(inp, { label: f.label }) : inp);
       if (f.strength && f.type === 'password') field.append(createStrengthBar(inp, { label: false }));
       return field;
     }));
@@ -158,6 +158,11 @@ export function createFormDialog(host, { title = '', icon, kind = null, size = '
   extraBtn?.addEventListener('click', extra);
   extraWhen?.then(extra);
   cancel.addEventListener('click', () => { if (props.dismissable) done(null); });
+  if (quietUntil) {
+    frame.setLocked(true);
+    frame.foot.remove();
+    quietUntil.then(() => { frame.setLocked(false); dlg.append(frame.foot); });
+  }
   frame.open(host);
   const first = (safeCancel && dismissable && !choices ? cancel : null) ?? inputs.values().next().value ?? choiceButtons?.find((b) => b.classList.contains('is-primary')) ?? choiceButtons?.[0] ?? ok;
   first?.focus();

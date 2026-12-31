@@ -1,5 +1,6 @@
 import { el, NO_AUTOFILL } from './dom.js';
 import { t } from './i18n.js';
+import { createSecretField } from './secret-field.js';
 import { isProductSearchToken, PRODUCT_SEARCH_URL } from '../core/product-search-token.js';
 
 export function renderThirdPartySection(ctx, { sectionHead, saveSettings, loadSettings }) {
@@ -85,5 +86,5 @@ export function renderThirdPartySection(ctx, { sectionHead, saveSettings, loadSe
     el('div', 'project-setting', {},
       el('label', 'project-setting-label', { for: 'settings-product-search-token', text: t('Token') }),
       el('p', 'settings-hint', { text: t('Persönlicher Schlüssel (nur lesend, beginnt mit „rk_“) für KNX Product Search Database, {url}. Er wird nur in den Einstellungen dieses Editors auf dem Server gespeichert und nie angezeigt. Mit Token bietet der Dialog „Online-Katalog“ die Quelle „KNX Product Search Database“ an. Es gelten die Nutzungsbedingungen des Betreibers: eigener Schlüssel, Kontingent des Kontos, kein Massen-Download.', { url: PRODUCT_SEARCH_URL }) }),
-      el('div', 'settings-token-row', {}, input, saveBtn, removeBtn, state)));
+      el('div', 'settings-token-row', {}, createSecretField(input, { label: t('Token') }), saveBtn, removeBtn, state)));
 }

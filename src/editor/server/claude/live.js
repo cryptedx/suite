@@ -10,18 +10,22 @@ const UNSIGNED_TOGETHER_MS = 10 * 60_000;
 
 // Farbe und Einordnung im Tab. Unbekannte Aktionen kommen von außen und erscheinen deshalb ohne Namen.
 const KINDS = {
-  read: ['projekte', 'geraete', 'parameter', 'kommunikationsobjekte', 'gruppenadressen', 'gruppen', 'orte', 'verlauf', 'verbindungen', 'programmierenVorbereiten', 'auftrag', 'auftragAbbrechen'],
-  change: ['parameterSetzen', 'verknuepfen', 'verknuepfungLoesen', 'gruppenadressenAendern', 'gruppenadresseAnlegen', 'gruppenadresseLoeschen', 'geraetBeschriften', 'ortUmbenennen', 'zuruecknehmen', 'verbindungWaehlen'],
-  busRead: ['geraetAuslesen', 'parameterVergleichen', 'linieScannen'],
-  write: ['programmierenStarten', 'geraetEntladen', 'geraetNeustarten', 'telegrammSenden'],
+  read: ['projekte', 'geraete', 'parameter', 'parameterMehrererGeraete', 'einstellungSuchen', 'einblendenPlanen', 'versteckteEinstellungen', 'parameterProbelauf', 'freieKanaele', 'kommunikationsobjekte', 'gruppenadressen', 'gruppen', 'orte', 'linien', 'verlauf', 'geraeteVergleichen', 'projektPruefen', 'katalogDurchsuchen', 'verbindungen', 'programmierenVorbereiten', 'geraeteProgrammierenVorbereiten', 'letzteWerte', 'auftrag', 'auftragAbbrechen'],
+  change: ['parameterSetzen', 'verknuepfen', 'verknuepfungLoesen', 'gruppenadressenAendern', 'gruppenadresseAnlegen', 'gruppenadresseLoeschen', 'gruppeAnlegen', 'gruppenadresseVerschieben', 'verlaufSpringen', 'geraetBeschriften', 'ortUmbenennen', 'ortAnlegen', 'ortLoeschen', 'bereichAnlegen', 'linieAnlegen', 'linieUmbenennen', 'linieLoeschen', 'geraetLoeschen', 'geraetUmadressieren', 'flagsSetzen', 'geraetEinfuegen', 'geraetKopieren', 'applikationAktualisieren', 'aenderungenZusammen', 'zuruecknehmen', 'verbindungWaehlen'],
+  busRead: ['geraetAuslesen', 'parameterVergleichen', 'linieScannen', 'werteLesen'],
+  write: ['programmierenStarten', 'geraeteProgrammierenStarten', 'geraetEntladen', 'geraetNeustarten', 'telegrammSenden'],
 };
 export const kindOf = (action) => Object.keys(KINDS).find((k) => KINDS[k].includes(action)) ?? null;
 // Ohne Freigabe sehen diese nur nach und senden nichts. Ihr Eintrag heißt dann „…Vorbereiten“ und zählt als Lesen.
-export const TWO_STEPS = ['geraetEntladen', 'geraetNeustarten', 'linieScannen', 'telegrammSenden'];
+export const TWO_STEPS = ['geraetEntladen', 'geraetNeustarten', 'linieScannen', 'telegrammSenden', 'werteLesen'];
 // Nur diese ändern, was in Applikation und Parametern des Geräts steht
 const LOADS = ['programmierenStarten', 'geraetEntladen'];
+// Hier nennt der Aufruf ein anderes Gerät als das neue
+const ADDS = ['geraetEinfuegen', 'geraetKopieren'];
 // Nachfragen zu einem laufenden Auftrag stehen schon in dessen Eintrag
 const QUIET = new Set(['auftrag']);
+// Danach gibt es das Gerät nicht mehr oder nicht mehr unter dieser Adresse: Der Eintrag nimmt es aus der Antwort
+const GONE = ['geraetLoeschen', 'geraetUmadressieren'];
 
 // Mit dem letzten Laden: Hat das Fenster inzwischen geschrieben, gilt der Vergleich nicht mehr
 const stamp = ({ stand, loadedAt }) => (typeof stand === 'string' ? crypto.createHash('sha256').update(JSON.stringify([stand, loadedAt])).digest('base64url') : null);
@@ -61,7 +65,7 @@ export function createLive({ send, isLocked, hasProject = (prj) => typeof prj ==
   // Endgültig: Auch nach dem Entsperren kommt nichts davon zurück
   function hide(e) {
     if (e.hidden) return;
-    Object.assign(e, { hidden: true, device: null, target: null, result: null, basis: null });
+    Object.assign(e, { hidden: true, device: null, target: null, result: null, basis: null, ...(e.place && { place: null }) });
     if (e.progress) e.progress = { phase: e.progress.phase };
     forget(e.id);
     touch(e);
@@ -155,14 +159,14 @@ export function createLive({ send, isLocked, hasProject = (prj) => typeof prj ==
     touch(e);
   }
 
-  return {
+  const live = {
     // Gibt den Eintrag zurück, an dem die übrigen Methoden hängen. `device` ist Kennung oder Adresse, gezeigt wird nur ein gefundenes Gerät. `approved`: Der Aufruf bringt eine Freigabe mit.
     begin({ action = null, project: wanted = null, program = '', device, approved = false }) {
       return quietly(() => {
         const prepares = !approved && TWO_STEPS.includes(action);
         const known = prepares ? 'read' : kindOf(action);
         const project = hasProject(wanted) ? wanted : null;
-        const e = { id: ++last, rev: 0, kind: known ?? 'read', action: prepares ? `${action}Vorbereiten` : known ? action : null, project, device: null, target: null, wish: typeof device === 'string' ? device.slice(0, 100) : undefined, program, start: now(), end: null, state: 'running', code: null, progress: null, result: null, basis: undefined, hidden: false };
+        const e = { id: ++last, rev: 0, kind: known ?? 'read', action: prepares ? `${action}Vorbereiten` : known ? action : null, project, device: null, target: null, wish: typeof device === 'string' && !ADDS.includes(action) ? device.slice(0, 100) : undefined, program, start: now(), end: null, state: 'running', code: null, progress: null, result: null, basis: undefined, hidden: false };
         if (!QUIET.has(action)) later(() => {
           if (e.project && lockedNow(e.project)) e.hidden = true;
           if (e.wish && !e.hidden) e.device = quietly(() => findDevice(e.project, e.wish)) ?? null;
@@ -179,7 +183,9 @@ export function createLive({ send, isLocked, hasProject = (prj) => typeof prj ==
         if (orders.has(e.id) || (e.state !== 'running' && !lost.has(e))) return; // der Auftrag meldet sein Ende selbst
         lost.delete(e);
         if (status >= 400) { if (!entries.has(e.id)) add(e); finish(e, status >= 500 ? 'failed' : 'refused', { code: status >= 500 ? 'intern' : String(body?.code ?? 'intern').slice(0, 60) }); } else if (entries.has(e.id)) {
-          if (!e.hidden && e.action?.endsWith('Vorbereiten')) e.target = targetOf({ line: body?.linie, group: body?.gruppenadresse });
+          if (!e.hidden && e.action?.endsWith('Vorbereiten')) e.target = targetOf({ line: body?.linie, group: body?.gruppenadresse, groups: body?.gruppenadressen ?? body?.geraete });
+          const gone = !e.hidden && !e.device && GONE.includes(e.action) && (body?.nachher ?? body?.vorher);
+          if (gone) e.device = { id: gone.id, address: gone.adresse, name: gone.name };
           finish(e, 'done', { result: e.kind === 'change' ? changeResult(body) : readResult(e.action, body) });
         }
         e.end = at;
@@ -195,10 +201,16 @@ export function createLive({ send, isLocked, hasProject = (prj) => typeof prj ==
           if (!entries.has(e.id)) add(e);
           if (lost.delete(e)) Object.assign(e, { state: 'running', end: null });
           orders.set(e.id, { order, shown: null });
-          if (!e.hidden) Object.assign(e, { device: order.device ? { id: order.device.id, address: order.device.adresse, name: order.device.name } : null, target: targetOf({ line: order.line, group: order.target }) });
+          if (!e.hidden) Object.assign(e, { device: order.device ? { id: order.device.id, address: order.device.adresse, name: order.device.name } : null, target: targetOf({ line: order.line, group: order.target, groups: order.targets ?? order.devices }) });
           touch(e);
           tick();
           watch();
+        });
+        // Mehrere Geräte in einem Auftrag: Jedes begonnene bekommt einen eigenen Eintrag. Was am ganzen Auftrag verborgen ist, bleibt es auch hier.
+        order.onChild = (child) => quietly(() => {
+          const c = { id: ++last, rev: 0, kind: 'write', action: 'programmierenStarten', project: e.project, device: null, target: null, program: e.program, start: now(), end: null, state: 'running', code: null, progress: null, result: null, basis: undefined, hidden: false, parent: e.id, place: child.place };
+          later(() => { if (e.hidden || (c.project && lockedNow(c.project))) Object.assign(c, { hidden: true, place: null }); });
+          live.order(c, child);
         });
         order.settled.then(() => later(() => {
           tick();
@@ -235,4 +247,5 @@ export function createLive({ send, isLocked, hasProject = (prj) => typeof prj ==
       return { seq, entries: [...entries.values()].map(view) };
     },
   };
+  return live;
 }

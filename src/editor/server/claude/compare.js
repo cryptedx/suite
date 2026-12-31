@@ -5,7 +5,7 @@ import { storedValue } from '../../../shared/core/memory-export.js';
 import { memoryPlan } from '../../../shared/core/reconstruct-memory.js';
 import { paramViews, refuse } from './device.js';
 import { memoryDiff, sharesMemory } from './memory-diff.js';
-import { lockedRefs } from './secrets.js';
+import { lockedNow } from './secrets.js';
 
 const MAX_ROWS = 200;
 const WHY_NOT = { unsupportedMask: 'Bei dieser Geräteart kann die App den Speicher nicht lesen.', unknownMask: 'Die Applikation nennt die Geräteart nicht.', noProperties: 'Diese Geräteart gibt ihre Parameter nicht heraus.', noAddress: 'Die Applikation nennt keine feste Stelle im Speicher.' };
@@ -48,11 +48,12 @@ export function comparisonView({ template, mode, charset, hasAp2, calcsOpen, pro
   for (const ref of [...raw.keys(), ...Object.keys(device.model.params).filter(differs)]) if (!byPid.has(pidOf(ref)) || (!visible(byPid.get(pidOf(ref))) && visible(ref))) byPid.set(pidOf(ref), ref);
   const refs = [...byPid.values()];
   // Liegt an derselben Stelle ein gesperrtes Feld, zeigte der Wert dessen Inhalt
-  const onSecret = [project, device].map(({ model }) => sharesMemory(model, lockedRefs(model)));
+  const locked = [project, device].map(({ model, values }) => lockedNow(model, values));
+  const onSecret = [project, device].map(({ model }, i) => sharesMemory(model, locked[i]));
   const rows = refs.filter(visible).map((ref) => {
     const both = views.map((m) => m.get(ref));
     const { name, seite } = both.find(Boolean);
-    if (both.some((v) => v?.gesperrt) || onSecret.some((f) => f(ref))) return { ref, name, seite, gesperrt: true };
+    if (locked.some((x) => x.has(ref)) || onSecret.some((f) => f(ref))) return { ref, name, seite, gesperrt: true };
     return { ref, name, seite, imProjekt: shown(both[0]), imGeraet: invalid.has(ref) ? 'ungültiger Wert' : shown(both[1]) };
   });
   const { params, memParams, types } = project.model;

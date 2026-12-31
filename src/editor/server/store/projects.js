@@ -21,6 +21,7 @@ import { createProjectView } from './projects/project-view.js';
 import { createSummary } from './projects/summary.js';
 import { createPassword } from './projects/password.js';
 import { createCheckpoints } from './projects/checkpoints.js';
+import { createAllOrNothing } from './projects/all-or-nothing.js';
 import { createCover } from './projects/cover.js';
 import { createReadWrite } from './projects/read-write.js';
 import { createLifecycle } from './projects/lifecycle.js';
@@ -39,6 +40,7 @@ import { createProgramming } from './projects/programming.js';
 import { createRawData } from './projects/raw-data.js';
 import { createEtsApps } from './projects/ets-apps.js';
 import { createAddinData } from './projects/addin-data.js';
+import { createTestsuiteGa } from './projects/testsuite-ga.js';
 import { createSecurity } from './projects/security.js';
 import { createXmlRead } from './projects/xml-read.js';
 import { createXmlWrite } from './projects/xml-write.js';
@@ -119,6 +121,7 @@ export function createProjects({ dataDir, catalog, linkedComs = (p, d) => linked
   const preparing = new Set();
   const aheadEpochs = new Map();
   const aheadTurns = new Map();
+  const retiredAccess = new Map();
   const prepareFailed = new Set();
 
   const ctx = {
@@ -126,7 +129,7 @@ export function createProjects({ dataDir, catalog, linkedComs = (p, d) => linked
     cache, modelDisk, parCache, dptCache, dptBits, couplerCaps, masterCache, rawCache, infoCache, openProjects, writtenProjects, writeCount,
     replacesCache, schemaCache, tunnelAppCache,
     xmlFiles, xmlEnds, keys, closedAt, closeNow, factsChecked, rekeying, restoring, upgrading, exporting, copying,
-    reservedNames, primePending, unitScope, aheadEpochs, aheadTurns, prepareChecked, prepareFailed, preparing, appTickets, appChanging, appChangeRun, upgradeRun, editLocks, editNow: now, histories, koTable, historyLimits,
+    reservedNames, primePending, unitScope, aheadEpochs, aheadTurns, prepareChecked, prepareFailed, preparing, appTickets, appChanging, appChangeRun, upgradeRun, editLocks, editNow: now, histories, koTable, historyLimits, retiredAccess,
     journalMs,
     koStats,
     parStats,
@@ -173,6 +176,7 @@ export function createProjects({ dataDir, catalog, linkedComs = (p, d) => linked
     createRawData,
     createEtsApps,
     createAddinData,
+    createTestsuiteGa,
     createSecurity,
     createXmlRead,
     createXmlWrite,
@@ -194,7 +198,7 @@ export function createProjects({ dataDir, catalog, linkedComs = (p, d) => linked
     updateTodo, removeTodo, removeProject, duplicateProject, stageImport, findByEtsId, importPlan, assertOverwriteAllowed, uniqueCopyName,
     newEtsProjectId, exportPaths, lockState, lockedError, unlockProject, lockProject, setPassword, zipPassword, getCover, setCover, coverTag, listCatalog,
     getCatalogEntry, catalogHardware, addToCatalog, removeFromCatalog, cleanupCatalog, catalogToGlobal, getProduct, localizedTemplate, listDevices, getDevice, addDevice,
-    updateDevice, certificateList, importKeyring, addDeviceCertificate, addProjectCertificate, removeDeviceCertificate, secureImpact, secureAccess, blockingProxies, secureCouplerAccess, proxyFacts, interfaceAccessOfAsync, warmInterfaceAccess, cloudDevices, deviceSerials, cloudToolKey, cloudTunnelAccess, monitorKeys, groupSendTargets, getDevicePasswords, backboneKeyOf, backboneSecureOf, backboneModeOf, duplicateDevice, getDeviceState, getDeviceKoTree, putDeviceState, updateDeviceCom, updateDeviceTunnel, updateTunnelGroups, getTunnelPassword, tunnelUserOfSlot, listEtsApps, listAttachments, attachmentFile, addAttachment, removeAttachment, setAttachmentComment, etsAppIcon, listAddinData, getAddinData, setAddinData, deleteAddinData, batchAddinData,
+    updateDevice, certificateList, importKeyring, addDeviceCertificate, addProjectCertificate, removeDeviceCertificate, secureImpact, secureAccess, blockingProxies, secureCouplerAccess, proxyFacts, interfaceAccessOfAsync, retiredTunnelAccess, warmInterfaceAccess, cloudDevices, deviceSerials, cloudToolKey, cloudTunnelAccess, monitorKeys, groupSendTargets, getDevicePasswords, backboneKeyOf, backboneSecureOf, backboneModeOf, backboneLoadedOf, duplicateDevice, getDeviceState, getDeviceKoTree, putDeviceState, updateDeviceCom, updateDeviceTunnel, updateTunnelGroups, getTunnelPassword, tunnelUserOfSlot, listEtsApps, listAttachments, attachmentFile, addAttachment, removeAttachment, setAttachmentComment, etsAppIcon, listAddinData, getAddinData, setAddinData, deleteAddinData, batchAddinData, bindTestSteps,
     memoryTarget, infoTarget, programInputs, deviceParamsFromImage, getImage, setLoaded, routerApduOf, hasDeviceAt, segmentCouplers, rememberRouterApdu, hasLine, backboneAddresses, backboneConnection, backboneMulticast,
     rememberDeviceApdu, rememberDeviceApdus, reconstructDevice, reconstructDeviceCalc, removeDevice, changeApplication, checkApplication, changeWithTicket, changeWithTicketPaced, raiseSchema, raiseCheck, upgradeEts6, beginExport, repairProducts,
     listSnapshots, createBackup, backupFile, removeBackup, removeCheckpoint, restoreSnapshot, runScheduled, settlePrune, checkpoint, noteClosed, closedFor, closedError, acquireEdit, heartbeatEdit, releaseEdit, guardEdit, isHolderOrFree, editHolder, touchActivity, idleSweep, activityNow,
@@ -216,9 +220,9 @@ export function createProjects({ dataDir, catalog, linkedComs = (p, d) => linked
     lockState, lockedError, unlockProject, lockProject, setPassword, zipPassword, getCover, setCover, coverTag,
     listCatalog, getCatalogEntry, catalogHardware, addToCatalog: guarded('importCatalog', addToCatalog), removeFromCatalog: guardedBatch('removeCatalogEntry', removeFromCatalog),
     cleanupCatalog: guarded('removeCatalogEntry', cleanupCatalog), catalogToGlobal, getProduct, localizedTemplate,
-    listDevices, getDevice, addDevice, updateDevice, certificateList, importKeyring, addDeviceCertificate, addProjectCertificate, removeDeviceCertificate, secureImpact, secureAccess, blockingProxies, secureCouplerAccess, proxyFacts, interfaceAccessOfAsync, warmInterfaceAccess, cloudDevices, deviceSerials, cloudToolKey, cloudTunnelAccess, monitorKeys, groupSendTargets, getDevicePasswords, backboneKeyOf, backboneSecureOf, backboneModeOf, duplicateDevice, getDeviceState, getDeviceKoTree, putDeviceState,
+    listDevices, getDevice, addDevice, updateDevice, certificateList, importKeyring, addDeviceCertificate, addProjectCertificate, removeDeviceCertificate, secureImpact, secureAccess, blockingProxies, secureCouplerAccess, proxyFacts, interfaceAccessOfAsync, retiredTunnelAccess, warmInterfaceAccess, cloudDevices, deviceSerials, cloudToolKey, cloudTunnelAccess, monitorKeys, groupSendTargets, getDevicePasswords, backboneKeyOf, backboneSecureOf, backboneModeOf, backboneLoadedOf, duplicateDevice, getDeviceState, getDeviceKoTree, putDeviceState,
     updateDeviceCom, updateDeviceTunnel, updateTunnelGroups, getTunnelPassword, tunnelUserOfSlot, listEtsApps, listAttachments, attachmentFile, addAttachment, setAttachmentComment,
-    listAddinData, getAddinData, setAddinData, deleteAddinData, batchAddinData,
+    listAddinData, getAddinData, setAddinData, deleteAddinData, batchAddinData, bindTestSteps,
     removeAttachment: guarded('removeAttachment', removeAttachment), etsAppIcon, memoryTarget, infoTarget, programInputs, deviceParamsFromImage, getImage, setLoaded, routerApduOf, hasDeviceAt, segmentCouplers, rememberRouterApdu, hasLine, backboneAddresses, backboneConnection, backboneMulticast, rememberDeviceApdu, rememberDeviceApdus, reconstructDevice, reconstructDeviceCalc,
     removeDevice: guardedBatch('removeDevice', removeDevice), changeApplication: guarded('changeApplication', changeApplication),
     checkApplication, changeWithTicket, changeWithTicketPaced,
@@ -238,6 +242,7 @@ export function createProjects({ dataDir, catalog, linkedComs = (p, d) => linked
   api.modelDisk = modelDisk;
   api.parCache = parCache;
   Object.assign(api, { settleFacts: async () => { await ctx.settleFacts(); await ctx.settlePrime(); }, factsPending: ctx.factsPending, comFactsStats: ctx.comFactsStats, factsPendingOf: ctx.factsPendingOf, comFactsOf: ctx.comFactsOf, currentComs: ctx.currentComs, testCtx: ctx });
+  Object.assign(api, createAllOrNothing(ctx));
   ctx.api = api;
   Object.assign(api, { releaseMemory: ctx.releaseMemory, relieveMemory: ctx.relieve, registerMemoryReleaser: ctx.registerReleaser, memoryValve: ctx.memoryValve });
   if (sourceReady) {

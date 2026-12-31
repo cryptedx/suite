@@ -33,7 +33,7 @@ import { journalStats } from './journal.js';
 import { projectRoot } from '../../../../shared/server/product-places.js';
 import { accessChain, accessList, withoutReserved } from '../../../../shared/server/knx-secure/secure-attempts.js';
 import { META_VERSION, deviceProduct } from '../../../../shared/core/meta.js';
-import { derivedFresh } from './derive.js';
+import { derivedFresh, onDropMemory } from './derive.js';
 import { MEMO_VERSION } from './device-app-memo.js';
 
 export function createSecurity(ctx) {
@@ -83,25 +83,56 @@ export function createSecurity(ctx) {
     if (j.entries) parts.push(`journal:${j.entries}:${j.bytes}`);
     return parts.sort().join('|');
   }
+  const busSlots = (d) => tunnelsOf(d).map((t, i) => ({ t, i })).filter(({ t }) => t.bus !== undefined && t.host !== true && t.busType === 'Tunneling');
+  const accessLoaded = (d, tool) => d.loaded?.config === true && !!tool.get(d.ets?.id)?.loadedIp.loadedDeviceManagementPasswordHash;
+  function tunnelAccessOfDevice(prj, p, d, pw, tool = rawSecrets(prj).tool) {
+    const logins = [];
+    const loaded = accessLoaded(d, tool);
+    for (const { t, i } of busSlots(d)) {
+      const password = tunnelPasswordOf(prj, p, d, t);
+      const login = password ? tunnelLoginOf(prj, p, d, i, pw) : null;
+      if (login) logins.push({ user: login.user, password: login.password, authCode: pw.authenticationCode ?? null, ...(d.address && Number.isInteger(t.address) && { tunnels: [tunnelAddressText(d, t)] }), seats: [{ slot: i + 1, name: t.name || null }], ...(tunnelReserved(t.name) && { reserved: true }), loaded });
+    }
+    return accessChain(logins);
+  }
+
+  const retiredAccess = ctx.retiredAccess;
+  const retiredRef = new WeakRef(retiredAccess);
+  onDropMemory((prj) => { const m = retiredRef.deref(); if (m) for (const [key, x] of m) if (x.prj === prj) m.delete(key); });
+  const forgetRetiredAccess = (prj, devId) => { retiredAccess.delete(`${prj}|${devId}`); };
+  function retireTunnelAccess(prj, p, d) {
+    forgetRetiredAccess(prj, d.id);
+    if (!d.serialNumber || !secureCommissioningLocked(d)) return;
+    const access = tunnelAccessOfDevice(prj, p, d, currentPasswords(prj, d));
+    if (access) retiredAccess.set(`${prj}|${d.id}`, { prj, dev: d.id, serial: String(d.serialNumber).toUpperCase(), access });
+  }
+  function retiredTunnelAccess(serial) {
+    const want = wantedSerial(serial);
+    if (!want) return null;
+    for (const [key, x] of retiredAccess) {
+      if (x.serial !== want) continue;
+      let p;
+      try { p = readProjectShared(x.prj); } catch { continue; }
+      const d = p.devices.find((y) => y.id === x.dev);
+      if (!d || String(d.serialNumber ?? '').toUpperCase() !== want || d.secureCommissioning === true || !secureCommissioningLocked(d)) { retiredAccess.delete(key); continue; }
+      return structuredClone(x.access);
+    }
+    return null;
+  }
+
   function accessEntries(prj) {
     const had = ctx.openProjects?.has(prj);
     let p;
     try { p = background(() => xmlProjectBare(prj)); } finally { if (!had) ctx.openProjects?.delete(prj); }
     const out = [];
+    const { tool } = rawSecrets(prj);
     for (const d of p.devices) {
       if (!d.serialNumber) continue;
-      const list = tunnelsOf(d);
-      const slots = list.map((t, i) => ({ t, i })).filter(({ t }) => t.bus !== undefined && t.host !== true && t.busType === 'Tunneling');
-      if (!slots.length && d.ipSecurity === undefined) continue;
+      if (!busSlots(d).length && d.ipSecurity === undefined) continue;
       const pw = currentPasswords(prj, d);
-      const logins = [];
-      for (const { t, i } of slots) {
-        const password = tunnelPasswordOf(prj, p, d, t);
-        const login = password ? tunnelLoginOf(prj, p, d, i, pw) : null;
-        if (login) logins.push({ user: login.user, password: login.password, authCode: pw.authenticationCode ?? null, ...(d.address && Number.isInteger(t.address) && { tunnels: [tunnelAddressText(d, t)] }), seats: [{ slot: i + 1, name: t.name || null }], ...(tunnelReserved(t.name) && { reserved: true }) });
-      }
-      const tunnel = accessChain(logins);
-      const management = pw.managementPassword || pw.authenticationCode ? { user: 1, password: pw.managementPassword ?? '', authCode: pw.authenticationCode ?? null } : null;
+      const tunnel = tunnelAccessOfDevice(prj, p, d, pw, tool);
+      const loaded = accessLoaded(d, tool);
+      const management = pw.managementPassword || pw.authenticationCode ? { user: 1, password: pw.managementPassword ?? '', authCode: pw.authenticationCode ?? null, ...(loaded && { loaded }) } : null;
       if (!tunnel && !management) continue;
       out.push({ serial: String(d.serialNumber).toUpperCase(), tunnel, management });
     }
@@ -208,6 +239,11 @@ export function createSecurity(ctx) {
     }
     const b = Buffer.from(String(text ?? ''), 'base64');
     return b.length === 16 ? Uint8Array.from(b) : null;
+  }
+  /** Hat ein Gerät den heutigen Schlüssel schon geladen? Ein erneuerter zählt erst danach. */
+  function backboneLoadedOf(prj) {
+    const key = backboneKeyOf(prj);
+    return !!key && [...rawSecrets(prj).tool.values()].some((x) => x.loadedIp.loadedIpRoutingBackboneKey === b64(key));
   }
   function backboneSecureOf(prj, p = null) {
     return backboneSecure({ mode: backboneModeOf(prj, p), hasKey: !!backboneKeyOf(prj) });
@@ -552,6 +588,7 @@ export function createSecurity(ctx) {
       const seq = Number(event.sequence);
       if (Number.isFinite(seq) && seq > sequence()) { cur.sequenceNumber = seq; cur.sequenceNumberTimestamp = etsTimestamp(); }
       if (event.kind === 'factory') {
+        forgetRetiredAccess(prj, devId);
         if (rawTool().loadedToolKey) cur.loadedToolKey = null;
         if (event.renewToolKey === true && rawTool().toolKey && device().secureCommissioning === true) cur.toolKey = randomKey();
         if (event.eraseCode === 2 || event.clearLoadedIp === true) {
@@ -585,7 +622,8 @@ export function createSecurity(ctx) {
       }
       return out;
     };
-    return { keys, sequence, tables, persist, ipSecure, proxyKeys };
+    const loadedIp = () => rawTool().hasLoadedIp === true;
+    return { keys, sequence, tables, persist, ipSecure, loadedIp, proxyKeys };
   }
 
   function groupSendTargets(prj, ga) {
@@ -779,5 +817,5 @@ export function createSecurity(ctx) {
     return { applied, conflicts, skipped };
   }
 
-  return { deviceSecrets, keysInUse, cloudDevices, deviceSerials, cloudToolKey, cloudTunnelAccess, proxyCandidate, monitorKeys, certificateList, addProjectCertificate, removeDeviceCertificate, importKeyring, ipSecureFacts, proxyFacts, blockingProxies, secureCouplerAccess, groupSendTargets, secureAccess, interfaceAccessOfAsync, warmInterfaceAccess, autoGroupKeys, gasOfDevice, gasAffected, setBackboneKey, renewBackboneKey, applyBackboneSecurity, backboneAfterDeviceSecurity, backboneModeOf, addDeviceCertificate, appSecure, currentPasswords, getDevicePasswords, ipCapable, writePasswordOverrides, getTunnelPassword, tunnelUserOfSlot, secureImpact, rawCertificateList, tunnelPasswordOf, withCertificates, writeTunnelPassword, backboneKeyOf, backboneSecureOf };
+  return { backboneLoadedOf, deviceSecrets, keysInUse, cloudDevices, deviceSerials, cloudToolKey, cloudTunnelAccess, proxyCandidate, monitorKeys, certificateList, addProjectCertificate, removeDeviceCertificate, importKeyring, ipSecureFacts, proxyFacts, blockingProxies, secureCouplerAccess, groupSendTargets, secureAccess, interfaceAccessOfAsync, retireTunnelAccess, forgetRetiredAccess, retiredTunnelAccess, warmInterfaceAccess, autoGroupKeys, gasOfDevice, gasAffected, setBackboneKey, renewBackboneKey, applyBackboneSecurity, backboneAfterDeviceSecurity, backboneModeOf, addDeviceCertificate, appSecure, currentPasswords, getDevicePasswords, ipCapable, writePasswordOverrides, getTunnelPassword, tunnelUserOfSlot, secureImpact, rawCertificateList, tunnelPasswordOf, withCertificates, writeTunnelPassword, backboneKeyOf, backboneSecureOf };
 }

@@ -1,5 +1,6 @@
 import { el, NO_AUTOFILL } from './dom.js';
 import { t } from './i18n.js';
+import { createKeyringField } from './secret-field.js';
 import { createDialogFrame } from './dialog-frame.js';
 
 const ids = { n: 0 };
@@ -15,8 +16,7 @@ export function createCloudTokenDialog(host, { deviceText = '', rejected = false
 
   const note = el('p', 'keyring-note secure-access-wrong', { role: 'alert', hidden: '' });
   const input = el('input', 'keyring-input cloud-token-input', { id: `${id}-token`, type: 'password', spellcheck: 'false', ...NO_AUTOFILL });
-  const eye = el('button', 'keyring-eye', { type: 'button', tabindex: '-1', title: t('Passwort anzeigen'), 'aria-label': t('Passwort anzeigen'), 'aria-pressed': 'false' }, el('span', 'mdi mdi-eye-outline'));
-  const field = el('div', 'keyring-field', {}, el('span', 'keyring-field-icon mdi mdi-lock-outline', { 'aria-hidden': 'true' }), input, eye);
+  const field = createKeyringField(input, t('Zugangs-Token'));
   frame.body.append(
     note,
     ...(rejected ? [el('p', 'keyring-note secure-access-wrong cloud-token-rejected', { role: 'alert', text: t('Das bisherige Token wurde abgelehnt – abgelaufen, falsch oder das Gerät ist nicht mit der KNX Cloud verbunden.') })] : []),
@@ -52,16 +52,6 @@ export function createCloudTokenDialog(host, { deviceText = '', rejected = false
 
   input.addEventListener('input', check);
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
-  eye.addEventListener('click', () => {
-    const show = input.type === 'password';
-    input.type = show ? 'text' : 'password';
-    eye.setAttribute('aria-pressed', String(show));
-    const label = show ? t('Passwort verbergen') : t('Passwort anzeigen');
-    eye.title = label;
-    eye.setAttribute('aria-label', label);
-    eye.firstChild.className = `mdi ${show ? 'mdi-eye-off-outline' : 'mdi-eye-outline'}`;
-    input.focus();
-  });
   ok.addEventListener('click', submit);
   cancel.addEventListener('click', () => done(null));
   check();

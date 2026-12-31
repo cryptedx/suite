@@ -99,6 +99,7 @@ export function runApp(app, { dev = false, ui, log = console.log } = {}) {
     backup.stop();
     app.locals.events?.closeAll();
     app.locals.monitor?.stop();
+    await app.locals.guard?.close();
     await catalog.stopRebuild();
     await settleJobs(app.locals.device, DEVICE_SETTLE_MS);
     await settleJobs(app.locals.progModeSearch, DEVICE_SETTLE_MS);

@@ -1,4 +1,4 @@
-// Was Claude am KNX-Bus darf: Verbindung ansehen und wählen, genau ein Gerät auslesen oder (program.js) programmieren. Getrennt von actions.js, das nur das Projekt kennt.
+// Was Claude am KNX-Bus darf: Verbindung ansehen und wählen, genau ein Gerät auslesen, eines (program.js) oder mehrere nacheinander (program-many.js) programmieren. Getrennt von actions.js, das nur das Projekt kennt.
 import crypto from 'node:crypto';
 import { StoreError } from '../store/projects.js';
 import { format } from '../../../shared/core/i18n.js';
@@ -14,8 +14,10 @@ import { rfLineScanOf, rfOnlineContextOf } from '../knxip/rf-online.js';
 import { busFailure } from '../knxip/routes.js';
 import { createApprovals } from './approvals.js';
 import { createProgramActions } from './program.js';
+import { createManyActions } from './program-many.js';
 import { createScanActions } from './scan.js';
 import { createSendActions } from './send.js';
+import { createValueActions } from './values.js';
 import { assertComparable, cellsOf, comparisonView } from './compare.js';
 import { bad, comViews, deviceView, loadDevice, refuse, sameAddress } from './device.js';
 
@@ -65,10 +67,9 @@ export const createCouplerCheck = (projects) => (prj, address) => {
 
 export const createLineCouplerCheck = (projects) => (project, line) => rfLineScanOf({ projects, project, line }) !== null;
 
-export function createBusActions({ store, writesCoupler, monitor, projectConnections, device, program, programQueue, online, lineScan, progModeSearch, testRuns, groupSend, programming = null, scanning = null, sending = null, rightsVersion, waitMs = WAIT_MS, watchMs = WATCH_MS }) {
+export function createBusActions({ store, writesCoupler, monitor, projectConnections, device, program, programQueue, online, lineScan, progModeSearch, testRuns, groupSend, guard = null, programming = null, scanning = null, sending = null, reading = null, rightsVersion, waitMs = WAIT_MS, watchMs = WATCH_MS, services = [] }) {
   const orders = new Map();
-  const services = [];
-  const busy = (order = null) => !!(services.some((o) => o.active() && o.active() !== order) || groupSend?.busy() || program.busy() || programQueue.busy() || online.busy() || device.busy() || lineScan.busy() || progModeSearch.busy() || testRuns?.runningProjects().length);
+  const busy = (order = null) => !!(services.some((o) => o.active() && o.active() !== order) || groupSend?.busy() || guard?.busy() || program.busy() || programQueue.busy() || online.busy() || device.busy() || lineScan.busy() || progModeSearch.busy() || testRuns?.runningProjects().length);
   const notBusy = (order) => { if (busy(order)) throw refuse(FAILED.busy, 'busBelegt'); };
 
   function connections(prj) {
@@ -141,7 +142,7 @@ export function createBusActions({ store, writesCoupler, monitor, projectConnect
     if (order?.prj !== prj) throw new StoreError(404, 'Diesen Auftrag gibt es nicht (mehr).', { code: 'nichtGefunden' });
     return order;
   }
-  const orderView = (order) => ({ auftrag: order.id, art: order.art, zustand: STATE[order.state], ...(order.device && { geraet: order.device }), ...(order.line && { linie: order.line }), ...(order.target && { gruppenadresse: order.target }), verbindung: order.connection, ...order.view() });
+  const orderView = (order) => ({ auftrag: order.id, art: order.art, zustand: STATE[order.state], ...(order.device && { geraet: order.device }), ...(order.line && { linie: order.line }), ...(order.target && { gruppenadresse: order.target }), ...(order.targets && { gruppenadressen: order.targets.map((g) => g.adresse) }), verbindung: order.connection, ...order.view() });
   // Der Projektstand, von dem die Parameter im Gerät abhängen; gibt es das Gerät so nicht mehr, ist es auch ein anderer Stand
   function paramStand(prj, id, address) {
     try { const now = deviceAt(prj, address); const st = store.getDeviceState(prj, id); return JSON.stringify([now.id, now.pid, now.appId, st?.values ?? {}, st?.lang, store.readProjectShared(prj).charset]); } catch { return null; }
@@ -165,22 +166,28 @@ export function createBusActions({ store, writesCoupler, monitor, projectConnect
     if (orders.size > KEEP) orders.delete(orders.keys().next().value);
     return settled(order, check);
   }
-  async function settled(order, check) {
+  async function settled(order, check, ms = waitMs, news = order.news) {
     let timer;
-    await Promise.race([order.settled, new Promise((r) => { timer = setTimeout(r, waitMs); })]);
+    await Promise.race([order.settled, ...(news ? [news()] : []), new Promise((r) => { timer = setTimeout(r, ms); })]);
     clearTimeout(timer);
     try { check(); } catch (e) {
       if (!order.loading || !(e instanceof StoreError)) throw e;
       // Ohne Einzelheiten, aber nicht so, als wäre nichts geschehen
-      throw new StoreError(e.status, `${e.message} Der Auftrag hatte schon begonnen${order.state === 'running' ? ' und läuft zu Ende' : ''}. Wie er ausging, sagt „auftrag“, sonst das Fenster der App.`, { ...e.extra, auftrag: order.id });
+      throw new StoreError(e.status, `${e.message} Der Auftrag hatte schon begonnen${order.state !== 'running' ? '' : order.halts ? ', nach dem begonnenen Gerät hält er an' : ' und läuft zu Ende'}. Wie er ausging, sagt „auftrag“, sonst das Fenster der App.`, { ...e.extra, auftrag: order.id });
     }
     return orderView(order);
   }
 
   const approvals = createApprovals({ version: rightsVersion });
-  const base = { deviceAt, fixedConnection, onlyThisDevice, isInterface, notBusy, standNow, add, failure };
-  if (programming) services.push(createProgramActions({ store, device, program, ...programming, approvals, base }));
+  // Ist der Schutz an, lehnen die Geräte jedes Schreiben ab
+  const guardNote = (prj) => (guard?.view(prj).state === 'on' ? { schutz: 'Der Schutz der Anlage (Sicherheitsmodus) ist an, so scheitert jedes Schreiben. Ausschalten kann ihn nur der Nutzer im Fenster der App, mit dem Schild oben in der Leiste. Bitte ihn vorher darum.' } : {});
+  const base = { guardNote, deviceAt, fixedConnection, onlyThisDevice, isInterface, notBusy, standNow, add, failure, rightsVersion };
+  if (programming) {
+    const single = createProgramActions({ store, device, program, ...programming, approvals, base });
+    services.push(single, createManyActions({ store, one: single.one, touch: programming.touch, approvals, base }));
+  }
   if (sending) services.push(createSendActions({ store, ...sending, approvals, base }));
+  if (reading) services.push(createValueActions({ store, ...reading, approvals, base }));
   return {
     ...Object.assign({}, ...services.map((o) => o.actions)),
     ...(scanning && createScanActions({ store, lineScan, ...scanning, approvals, base })),
@@ -254,8 +261,9 @@ export function createBusActions({ store, writesCoupler, monitor, projectConnect
       const order = orderIn(prj, auftrag);
       const allowed = () => check(order.need);
       allowed();
-      order.cancel();
-      return settled(order, allowed);
+      // Läuft das begonnene Gerät noch zu Ende, kommt die Antwort gleich
+      const noted = order.cancel() === 'vorgemerkt';
+      return settled(order, allowed, noted ? 0 : waitMs, null);
     },
   };
 }

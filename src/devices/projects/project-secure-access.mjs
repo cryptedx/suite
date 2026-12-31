@@ -25,6 +25,7 @@ function tunnelUsers(slots, managementPassword, hasAddress) {
 export function projectSecureAccess(xml) {
   const root = typeof xml === 'string' ? parseXml(xml) : xml;
   const bySerial = new Map();
+  const loadedBackbone = new Set();
   let installation = null;
   let line = null;
   const walk = (e) => {
@@ -38,16 +39,19 @@ export function projectSecureAccess(xml) {
   };
   function collect(di) {
     const serial = serialHex(di.attrs.SerialNumber);
+    const sec = kids(di, 'Security')[0]?.attrs;
+    if (sec?.LoadedIPRoutingBackboneKey) loadedBackbone.add(sec.LoadedIPRoutingBackboneKey);
     if (!serial || bySerial.has(serial)) return;
-    const pw = passwordsOfAttrs(kids(di, 'Security')[0]?.attrs) ?? {};
+    const loaded = ['true', '1'].includes(di.attrs.MediumConfigLoaded) && !!sec?.LoadedDeviceManagementPasswordHash;
+    const pw = passwordsOfAttrs(sec) ?? {};
     const slots = kids(kids(di, 'BusInterfaces')[0], 'BusInterface')
       .map((b) => ({ n: Number(/_BI-(\d+)$/.exec(b.attrs.RefId ?? '')?.[1] ?? 0), password: b.attrs.Password ?? '', name: b.attrs.Name || null, reserved: tunnelReserved(b.attrs.Name) }))
       .filter((s) => s.n >= 1).sort((a, b) => a.n - b.n);
     const extra = kids(kids(di, 'AdditionalAddresses')[0], 'Address').map((x) => x.attrs.Address);
     const addressOf = (n) => (/^\d+\.\d+$/.test(line ?? '') && /^\d{1,3}$/.test(extra[n - 1] ?? '') ? `${line}.${Number(extra[n - 1])}` : null);
     const userOf = tunnelUsers(slots, pw.managementPassword, (n) => /^\d{1,3}$/.test(extra[n - 1] ?? ''));
-    const tunnel = accessChain(slots.filter((s) => s.password).map((s) => ({ user: userOf(s), password: s.password, authCode: pw.authenticationCode ?? null, ...(addressOf(s.n) && { tunnels: [addressOf(s.n)] }), seats: [{ slot: s.n, name: s.name }], ...(s.reserved && { reserved: true }) })));
-    const management = pw.managementPassword || pw.authenticationCode ? { user: 1, password: pw.managementPassword ?? '', authCode: pw.authenticationCode ?? null } : null;
+    const tunnel = accessChain(slots.filter((s) => s.password).map((s) => ({ user: userOf(s), password: s.password, authCode: pw.authenticationCode ?? null, ...(addressOf(s.n) && { tunnels: [addressOf(s.n)] }), seats: [{ slot: s.n, name: s.name }], ...(s.reserved && { reserved: true }), ...(loaded && { loaded }) })));
+    const management = pw.managementPassword || pw.authenticationCode ? { user: 1, password: pw.managementPassword ?? '', authCode: pw.authenticationCode ?? null, ...(loaded && { loaded }) } : null;
     if (tunnel || management) bySerial.set(serial, { tunnel, management });
   }
   walk(root);
@@ -57,7 +61,7 @@ export function projectSecureAccess(xml) {
     const raw = atob(String(installation?.attrs.IPRoutingBackboneKey ?? ''));
     if (raw.length === 16) key = Uint8Array.from(raw, (c) => c.charCodeAt(0));
   } catch { }
-  const backbone = { mode: backboneSecurityFromEts(installation?.attrs.IPRoutingBackboneSecurity) ?? 'auto', key };
+  const backbone = { mode: backboneSecurityFromEts(installation?.attrs.IPRoutingBackboneSecurity) ?? 'auto', key, loaded: !!key && loadedBackbone.has(installation.attrs.IPRoutingBackboneKey) };
 
   return {
     access(serial, { purpose = null } = {}) {

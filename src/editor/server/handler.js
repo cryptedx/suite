@@ -3,6 +3,7 @@ import { createServer } from './app.js';
 import { runApp, aboutOf, settleJobs } from './start.js';
 import { isOnlineCapCall } from './online-cap-path.js';
 import { isClaudeCall } from './claude/signature.js';
+import { flushDeferred } from './store/projects/deferred.js';
 import { systemUsb } from './usb/system-usb.mjs';
 import { gatewaySecretError } from '../../shared/server/access/gateway.js';
 
@@ -37,11 +38,14 @@ export function createEditorHandler({ dataDir, ui = { kind: 'none' }, gatewaySec
     return closing;
   };
 
-  return { app, handler, ownAuth: (req) => isOnlineCapCall(req) || (!!claudeKey && isClaudeCall(req)), start, close, ready: () => Boolean(running) && !closing };
+  const flushNow = () => flushDeferred();
+
+  return { app, handler, flushNow, ownAuth: (req) => isOnlineCapCall(req) || (!!claudeKey && isClaudeCall(req)), start, close, ready: () => Boolean(running) && !closing };
 }
 
 async function closeUnstarted(app) {
   app.locals.events?.closeAll();
+  await app.locals.guard?.close();
   await settleJobs(app.locals.sourceJobs);
   app.locals.projects?.sources?.closeAll();
   await app.locals.projects?.closePrepare?.();

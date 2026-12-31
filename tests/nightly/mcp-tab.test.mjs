@@ -5,9 +5,9 @@ import fs from 'node:fs';
 import { createI18n } from '../../src/shared/core/i18n.js';
 import { parseViewHash, viewHash } from '../../src/shared/ui/routes.js';
 import { kindOf, TWO_STEPS } from '../../src/editor/server/claude/live.js';
-import { comparisonOf, createLiveState, fractionOf, GLOW_MS, lockedTab, shownProjects, stagesOf, tableOf, toneOf, verdictOf } from '../../src/editor/ui/mcp/state.js';
+import { comparisonOf, createLiveState, fractionOf, GLOW_MS, keepSelection, lockedTab, shownProjects, stagesOf, tableOf, tableType, toneOf, verdictOf } from '../../src/editor/ui/mcp/state.js';
 import { layoutStage } from '../../src/editor/ui/mcp/layout.js';
-import { CODES, doneText, reasonOf, resultText, stepText, titleOf, whereOf } from '../../src/editor/ui/mcp/texts.js';
+import { CODES, doneText, LINK_STATES, reasonOf, resultText, stepText, titleOf, whereOf } from '../../src/editor/ui/mcp/texts.js';
 import { tickerLines } from '../../src/editor/ui/mcp/ticker.js';
 
 const DEVICE = { id: 'd', address: '1.1.1', name: 'Aktor' };
@@ -63,6 +63,7 @@ test('Stufen: nur was wirklich geschah, eine neue Änderung beginnt von vorn', (
   assert.deepEqual([nie.read, nie.compare], [null, 'bad'], 'abgelehnt heißt nicht gelesen');
   assert.equal(stufen([vergleich(2, { state: 'failed', code: 'noReply', result: null })]).read, 'bad');
   assert.deepEqual(stufen([amGeraet(1, 'parameterSetzen'), vergleich(2), schreiben(3), amGeraet(4, 'parameterSetzen')]), { project: 'done', read: null, compare: null, write: null, verify: null });
+  assert.deepEqual(stufen([amGeraet(1, 'parameterSetzen'), vergleich(2), schreiben(3), eintrag(4, { action: 'aenderungenZusammen' })]), { project: 'done', read: null, compare: null, write: null, verify: null });
   assert.equal(stufen([schreiben(3, { state: 'failed', result: null })]).write, 'bad');
   assert.equal(stufen([schreiben(3, { result: { written: false, upToDate: true } })]).write, null, 'nichts geschrieben ist kein geschafftes Schreiben');
   assert.equal(stufen([vergleich(2, { state: 'running', result: null, progress: { phase: 'read' } })]).read, 'running');
@@ -77,6 +78,9 @@ test('„Neu geschrieben“ nur, wenn genau dieser Vergleich geschrieben wurde',
   assert.deepEqual(stand([vergleich(2), schreiben(3, { basis: null })]), [false, true]);
   assert.deepEqual(stand([vergleich(2), schreiben(3, { state: 'failed' })]), [false, true]);
   assert.deepEqual(stand([vergleich(2), amGeraet(3, 'parameterSetzen')]), [false, true]);
+  // Kein Gerät genannt, aber dieses kann dabei sein
+  for (const action of ['zuruecknehmen', 'verlaufSpringen', 'aenderungenZusammen', 'gruppenadresseVerschieben']) assert.deepEqual(stand([vergleich(2), eintrag(3, { action })]), [false, true], action);
+  assert.deepEqual(stand([vergleich(2), eintrag(3, { action: 'aenderungenZusammen', state: 'refused' })]), [false, false]);
   assert.equal(verdictOf(mit([vergleich(2)]), 'p', 'd'), 'differs');
   assert.equal(verdictOf(mit([vergleich(2, { result: { ...VERGLEICH, equal: null } })]), 'p', 'd'), null);
   assert.equal(verdictOf(mit([vergleich(2), amGeraet(3, 'parameterSetzen')]), 'p', 'd'), null);
@@ -107,6 +111,33 @@ test('Ziel und Ausgang ohne Gerät: Linie, Gruppenadresse, unbekannt heißt unbe
   assert.match(resultText({ ...senden, state: 'failed', result: { sent: null, confirmed: false, value: 'On' } }), /unbekannt/);
 });
 
+test('Mehrere Geräte in einem Auftrag: erst das laufende Gerät, am Ende der ganze Auftrag', () => {
+  const MANY = 'geraeteProgrammierenStarten';
+  const s = mit([]);
+  const auftrag = eintrag(1, { action: MANY, state: 'running', target: { group: '1.1.1 +1' }, progress: { phase: 'write', unit: 'devices', done: 1, total: 2 } });
+  const geraet = amGeraet(2, 'programmierenStarten', { state: 'running', parent: 1, place: { n: 2, total: 2 } });
+  s.merge({ seq: 2, entries: [auftrag, geraet] });
+  assert.equal(s.current().entry.id, 2);
+  assert.deepEqual([titleOf(geraet), titleOf(auftrag), stepText(auftrag)], ['Schreibt ins Gerät (2 von 2)', 'Programmiert mehrere Geräte', '1 von 2 Geräten']);
+  const rows = [{ label: '1.1.1', field: 'finished', before: null, after: 'Aktor' }, { label: '1.1.2', field: 'unloaded', before: null, after: 'Dimmer' }, { label: '1.1.3', field: 'notStarted', before: null, after: 'Taster' }];
+  const ende = { ...auftrag, rev: 2, state: 'failed', code: 'nichtVermerkt', progress: null, result: { devices: 3, finished: 1, notStarted: 1, written: true, rows } };
+  s.merge({ seq: 3, entries: [{ ...geraet, rev: 2, state: 'done', result: { written: true, mode: 'full' } }, ende] });
+  assert.equal(s.current().entry.id, 1, 'nicht das letzte Gerät');
+  s.merge({ seq: 4, entries: [amGeraet(3, 'geraetAuslesen')] });
+  assert.equal(s.current().entry.id, 3, 'was danach fertig wird, geht vor');
+  assert.deepEqual([tableType(ende), rows.map((r) => LINK_STATES[r.field])], ['devices', ['fertig', 'entladen', 'nicht begonnen']]);
+  assert.match(resultText(ende), /1 von 3 Geräten sind fertig\. 1 Gerät wurde nicht begonnen\. Achtung/);
+  assert.match(titleOf(ende), /fehlgeschlagen/);
+  const aktuell = { ...ende, state: 'done', code: null, result: { devices: 1, finished: 1, notStarted: 0, written: false, rows: rows.slice(0, 1) } };
+  assert.notEqual(doneText(aktuell), doneText({ ...aktuell, result: { ...aktuell.result, written: true } }), 'nichts geschrieben heißt nicht „programmiert“');
+  assert.match(resultText(aktuell), /Nichts geschrieben, es war schon aktuell/);
+  assert.match(resultText({ ...ende, result: { ...ende.result, rows: [{ ...rows[1], field: 'uncertain' }] } }), /Ob das Gerät noch arbeitet, ist unbekannt/);
+  const vor = (upToDate) => resultText(eintrag(9, { action: 'geraeteProgrammierenVorbereiten', kind: 'read', state: 'done', result: { upToDate } }));
+  assert.deepEqual([vor(true), vor(false)], ['Laut Projekt ist nichts zu schreiben.', 'Noch ist nichts geschrieben.']);
+  assert.equal(fractionOf(auftrag), null, 'Prozent nur bei gemessenen Bytes und Adressen');
+  assert.deepEqual(tickerLines({ old: auftrag, entry: ende }).slice(0, 3).map((l) => l.text), ['→ 1.1.1', '· 1.1.2', '· 1.1.3']);
+});
+
 test('Anordnung: jedes Gerät hat seinen Platz, nichts überlappt, auch mit 80 Geräten und im kleinen Fenster', () => {
   for (const [width, height] of [[1100, 690], [1380, 830], [740, 480], [1900, 1000]]) for (const [n, linien] of [[1, 1], [12, 2], [80, 5], [80, 12], [250, 9]]) {
     const wo = `${n} Geräte, ${linien} Linien, ${width}×${height}`;
@@ -133,10 +164,11 @@ test('Jede Aktion und jeder Ablehnungsgrund des Servers hat eigene Worte', () =>
   const dateien = ['routes/claude.js', ...fs.readdirSync('src/editor/server/claude').map((f) => `claude/${f}`)].filter((f) => !f.endsWith('memory-diff.js'));
   const codes = new Set(dateien.flatMap((f) => {
     const s = quelle(f);
-    return [...[...s.matchAll(/refuse\(.*?'([a-z][a-zA-Z]+)'\)/g)].map((m) => m[1]), ...[...s.matchAll(/code: '([a-zA-Z]+)'/g)].map((m) => m[1]), ...[...(s.match(/const FAILED = \{[\s\S]*?\n\};/)?.[0] ?? '').matchAll(/(?:^|\s)([a-zA-Z]+): '/g)].map((m) => m[1])];
+    return [...[...s.matchAll(/(?:refuse|\bno)\(.*?'([a-z][a-zA-Z]+)'\)/g)].map((m) => m[1]), ...[...s.matchAll(/code: '([a-zA-Z]+)'/g)].map((m) => m[1]), ...[...(s.match(/const FAILED = \{[\s\S]*?\n\};/)?.[0] ?? '').matchAll(/(?:^|\s)([a-zA-Z]+): '/g)].map((m) => m[1])];
   }));
   assert.ok(codes.size > 35, `${codes.size}`);
   assert.deepEqual([...codes].filter((c) => !Object.hasOwn(CODES, c)), []);
+  assert.ok(Object.hasOwn(CODES, 'deviceBusy')); // kommt aus projects-guard.js
   assert.equal(reasonOf(eintrag(1, { state: 'failed', code: 'neuerCode' })), 'Grund: neuerCode');
 });
 
@@ -183,9 +215,24 @@ test('Laufschrift, Farbe und Ergebnis folgen dem Eintrag', () => {
   assert.equal(doneText(schreiben(3, { state: 'refused' })), 'wollte ins Gerät schreiben');
 });
 
-test('Projekte im Tab: offene und solche, in denen etwas geschah, auch gelöschte ohne Namen', () => {
+test('Projekte im Tab: offene und solche, in denen etwas geschah, gelöschte nicht', () => {
   const s = mit([eintrag(1, { project: 'weg' }), eintrag(2, { project: 'zu' })], [PROJEKT, { ...PROJEKT, id: 'zu', open: false }, { ...PROJEKT, id: 'still', open: false }]);
-  assert.deepEqual(shownProjects(s).map((p) => [p.id, p.name]), [['p', 'Haus'], ['zu', 'Haus'], ['weg', null]]);
+  assert.deepEqual(shownProjects(s).map((p) => [p.id, p.name]), [['p', 'Haus'], ['zu', 'Haus']]);
+  assert.equal(s.list().length, 2, 'das Protokoll behält die Einträge des gelöschten Projekts');
+  assert.match(whereOf(s.entry(1), s.project('weg')), /Nicht mehr vorhandenes Projekt/);
+  assert.equal(whereOf(eintrag(1, { project: 'weg', hidden: true }), null), 'Nicht mehr vorhandenes Projekt', 'beim Löschen werden seine Einträge verdeckt, gesperrt ist es nicht');
+});
+
+test('Ein gelöschtes Projekt bleibt nicht gewählt, auch nicht über eines seiner Geräte', () => {
+  const auf = (project, device = 'd') => ({ project, device });
+  const s = mit([eintrag(1, { project: 'weg' })], [PROJEKT, { ...PROJEKT, id: 'zu', name: null, locked: true, open: false, devices: [] }]);
+  assert.deepEqual(keepSelection(s, { project: 'weg', focus: null }), { project: null, focus: null });
+  assert.deepEqual(keepSelection(s, { project: 'weg', focus: auf('weg') }), { project: null, focus: null });
+  assert.deepEqual(keepSelection(s, { project: null, focus: auf('weg') }), { project: null, focus: null });
+  assert.deepEqual(keepSelection(s, { project: 'p', focus: auf('weg') }), { project: 'p', focus: null });
+  for (const wahl of [{ project: null, focus: null }, { project: 'p', focus: auf('p') }, { project: null, focus: auf('p') }, { project: 'zu', focus: auf('zu') }]) assert.equal(keepSelection(s, wahl), null, JSON.stringify(wahl));
+  s.load({ on: false, entries: [], projects: [] });
+  assert.equal(keepSelection(s, { project: 'p', focus: null }), null, 'ausgeschaltet kennt der Tab keine Projekte, das heißt nicht gelöscht');
 });
 
 test('Offener Reiter, aber gesperrt: Der Tab nennt das Projekt, statt zum Öffnen aufzufordern', () => {
